@@ -1,6 +1,13 @@
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, Ban, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { GenerationStatus } from './types';
+
+const LABELS: Record<Exclude<GenerationStatus, 'COMPLETED'>, string> = {
+  PENDING: 'Queued',
+  IN_PROGRESS: 'Generating',
+  FAILED: 'Failed',
+  CANCELLED: 'Cancelled',
+};
 
 /** Shown only for states that need attention; completed rows stay quiet. */
 export const StatusChip = ({
@@ -22,10 +29,12 @@ export const StatusChip = ({
     >
       {failed ? (
         <AlertCircle className='size-3' />
+      ) : status === 'CANCELLED' ? (
+        <Ban className='size-3' />
       ) : (
         <Loader2 className='size-3 animate-spin' />
       )}
-      {failed ? 'Failed' : status === 'PENDING' ? 'Queued' : 'Generating'}
+      {LABELS[status]}
     </span>
   );
 };

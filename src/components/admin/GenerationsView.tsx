@@ -24,12 +24,20 @@ import { useAdminGenerations } from '@/hooks/admin';
 import { cn } from '@/lib/utils';
 import { GenerationSheet } from './GenerationSheet';
 import { dateTime, duration, fmt, WORKFLOWS } from './format';
-import { GenStatus, Pager, RowsSkeleton, Segmented, TableEmpty } from './ui';
+import {
+  GenStatus,
+  Pager,
+  PromptCell,
+  RowsSkeleton,
+  Segmented,
+  TableEmpty,
+} from './ui';
 
 const STATUSES = [
   { value: '', label: 'All' },
   { value: 'COMPLETED', label: 'Completed' },
   { value: 'FAILED', label: 'Failed' },
+  { value: 'CANCELLED', label: 'Cancelled' },
   { value: 'IN_PROGRESS', label: 'Running' },
   { value: 'PENDING', label: 'Queued' },
 ];
@@ -211,16 +219,7 @@ export const GenerationsView = ({ userId }: { userId?: string }) => {
                       </Link>
                     </TableCell>
                   )}
-                  <TableCell className='max-w-72 min-w-48'>
-                    <p
-                      className='line-clamp-2 text-sm break-words'
-                      title={g.prompt}
-                    >
-                      {g.prompt || (
-                        <span className='text-muted-foreground'>—</span>
-                      )}
-                    </p>
-                  </TableCell>
+                  <PromptCell prompt={g.prompt} />
                   <TableCell className='text-sm whitespace-nowrap'>
                     {WORKFLOWS[g.workflow ?? 'UNKNOWN']}
                     <span className='ml-1.5 text-xs text-muted-foreground'>

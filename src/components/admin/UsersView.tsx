@@ -1,5 +1,6 @@
 'use client';
 
+import { levelName } from '@/config/plans';
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
 import { AppPageHeader } from '@/components/app/AppShell';
@@ -280,7 +281,7 @@ export const UsersView = () => {
                           'border-[var(--viz-1)]/30 bg-[var(--viz-1)]/10 text-accent-foreground',
                       )}
                     >
-                      {user.plan === 'PAID' ? 'Paid' : 'Free'}
+                      {levelName(user.level)}
                     </Pill>
                   </TableCell>
                   <TableCell

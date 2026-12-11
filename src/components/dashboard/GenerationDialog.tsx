@@ -209,7 +209,8 @@ export const GenerationDialog = ({
                     label='Credits (est.)'
                     value={
                       <span className='font-mono tabular-nums'>
-                        {current.status === 'FAILED'
+                        {current.status === 'FAILED' ||
+                        current.status === 'CANCELLED'
                           ? 0
                           : detail.estimated_credits}
                       </span>

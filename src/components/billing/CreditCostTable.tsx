@@ -2,13 +2,13 @@ import { CREDIT_COSTS } from '@/config/plans';
 
 /** What each action costs, with a line on when it is worth it. */
 const NOTES: Record<(typeof CREDIT_COSTS)[number]['label'], string> = {
-  'Draft thumbnail': 'Fast, clean text. The right default for most uploads.',
-  'Quality thumbnail':
-    'Slower model with sharper typography and stronger face consistency.',
+  'Free thumbnail': 'On the Free plan: one design in 1K, from text or a photo.',
+  'Draft thumbnail': 'GPT Image 2. Quick and cheap, for trying ideas.',
+  'Quality thumbnail': 'Nano Banana 3 in 2K, or 4K on Business Elite.',
   'Thumbnail from your photo':
-    'Designed around your photo on the Pro model, keeping your face.',
+    'Nano Banana 3, designed around your photo and keeping your face.',
   'Edit an existing image':
-    'Change an image you already have, or composite reference photos.',
+    'Change the text, colours, pose or layout of an image you have.',
 };
 
 export const CreditCostTable = ({ className }: { className?: string }) => (

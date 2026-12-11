@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import {
   AlertTriangle,
+  Ban,
   Check,
   CircleDot,
   Coins,
@@ -54,6 +55,7 @@ const EVENTS: Record<
     tone: 'text-destructive',
   },
   REFUNDED: { label: 'Credits refunded', icon: RotateCcw },
+  CANCELLED: { label: 'Cancelled by the user', icon: Ban },
 };
 
 const Field = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -81,22 +83,13 @@ const Mono = ({ value }: { value: string | null | undefined }) =>
     <span className='text-muted-foreground'>—</span>
   );
 
-/** A prompt as the user wrote it, line breaks kept, with a copy button. */
-export const PromptText = ({
-  text,
-  className,
-}: {
-  text: string | null | undefined;
-  className?: string;
-}) =>
-  text ? (
-    <div
-      className={cn(
-        'group/prompt relative rounded-lg border bg-secondary/50 p-3 pr-9 text-sm whitespace-pre-wrap break-words',
-        className,
-      )}
-    >
-      {text}
+/** A full prompt, line breaks kept, with a copy button. Long ones scroll. */
+const PromptText = ({ text }: { text: string }) =>
+  text?.trim() ? (
+    <div className='relative rounded-lg border bg-secondary/50'>
+      <div className='max-h-80 overflow-y-auto overscroll-contain p-3 pr-11 text-sm break-words whitespace-pre-wrap'>
+        {text}
+      </div>
       <button
         type='button'
         title='Copy prompt'
@@ -104,15 +97,13 @@ export const PromptText = ({
           navigator.clipboard.writeText(text);
           toast.success('Copied');
         }}
-        className='absolute top-2 right-2 text-muted-foreground hover:text-foreground'
+        className='absolute top-0.5 right-2 p-2.5 text-muted-foreground hover:text-foreground'
       >
         <Copy className='size-3.5' />
       </button>
     </div>
   ) : (
-    <p className={cn('text-sm text-muted-foreground', className)}>
-      No prompt recorded.
-    </p>
+    <p className='text-sm text-muted-foreground'>No prompt recorded.</p>
   );
 
 const detailText = (detail: unknown) => {
@@ -194,17 +185,20 @@ export const GenerationSheet = ({
               </div>
             )}
 
-            <Section title='Prompt'>
+            {g.status === 'CANCELLED' && (
+              <p className='mx-5 mb-4 rounded-lg border bg-secondary/50 p-3 text-sm text-muted-foreground'>
+                The user cancelled this generation and their credits were
+                refunded. The provider may still have finished the job and
+                billed for it.
+              </p>
+            )}
+
+            <Section title="User's prompt">
               <PromptText text={g.userPrompt} />
-              {g.enhancedPrompt && (
-                <details className='mt-3 group'>
-                  <summary className='cursor-pointer text-xs text-muted-foreground hover:text-foreground'>
-                    What the image model received ({fmt(g.enhancedPrompt.length)}{' '}
-                    chars)
-                  </summary>
-                  <PromptText text={g.enhancedPrompt} className='mt-2' />
-                </details>
-              )}
+            </Section>
+
+            <Section title='Rewritten prompt, sent to the image model'>
+              <PromptText text={g.enhancedPrompt} />
             </Section>
 
             <Section title='Request'>
@@ -257,12 +251,15 @@ export const GenerationSheet = ({
               ) : (
                 <ol className='relative space-y-4 before:absolute before:top-2 before:bottom-2 before:left-[9px] before:w-px before:bg-border'>
                   {g.events.map((e) => {
-                    const meta = EVENTS[e.type] ?? {
+                    // A cancel is logged as a failure; show it as what it was.
+                    const cancel =
+                      g.status === 'CANCELLED' && e.type === 'FAILED';
+                    const meta = EVENTS[cancel ? 'CANCELLED' : e.type] ?? {
                       label: e.type,
                       icon: Sparkles,
                     };
                     const Icon = meta.icon;
-                    const text = detailText(e.detail);
+                    const text = cancel ? null : detailText(e.detail);
                     return (
                       <li key={e.id} className='relative flex gap-3'>
                         <span

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, Ban, Loader2 } from 'lucide-react';
 import { useGenerations } from '@/hooks/user/generations';
 import type { GenerationItem, Workflow } from '@/components/dashboard/types';
 import {
@@ -59,6 +59,8 @@ const HistoryRow = ({
             />
           ) : running ? (
             <Loader2 className='size-4 animate-spin text-muted-foreground' />
+          ) : item.status === 'CANCELLED' ? (
+            <Ban className='size-4 text-muted-foreground' />
           ) : (
             <AlertCircle className='size-4 text-destructive' />
           )}

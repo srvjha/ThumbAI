@@ -8,15 +8,19 @@ import {
   PHOTO_MODEL,
   MAX_IMAGES_PER_REQUEST,
   MAX_SEED,
-  getTextToImageModel,
+  creditsPerImageFor,
+  renderQuality,
+  textModelFor,
   isAspectRatio,
   isOutputFormat,
   isValidSeed,
   randomSeed,
   resolveTier,
 } from '@/config/models';
+import { levelName, type PlanLevel } from '@/config/plans';
 import { ArticleFetchError, fetchArticle } from '@/server/articles';
 import { chargeGeneration } from '@/server/credits';
+import { planLevelOf } from '@/server/planLevel';
 import { markGenerationFailed } from '@/server/generations/results';
 import { describeError, logGenerationEvent } from '@/server/generations/events';
 import { ApiError } from '@/server/errors';
@@ -33,8 +37,9 @@ import { generateChatPrompt } from '@/server/prompts/chatPrompt';
 import { EDIT_SYSTEM_PROMPT, type EditLock } from '@/server/prompts/imageRules';
 
 /**
- * Edits that redraw a person or move things around need Pro; nano-banana-2
- * patched them instead (a second arm next to the cut-off one).
+ * Edits that redraw a person or move things around run on PHOTO_MODEL, which
+ * plans the image first; without that, models patch instead of redrawing (a
+ * second arm next to the cut-off one).
  */
 const REDRAWS: EditLock[] = ['person', 'expression', 'composition'];
 
@@ -73,14 +78,19 @@ export type SubmitResult =
       archetype: string | null;
       /** The headline set on a new design; null for edits or no text. */
       headline: string | null;
-      /** The image model's display name, e.g. "Nano Banana Pro". */
+      /** The image model's display name, e.g. "Nano Banana 3". */
       modelName: string;
     };
 
-/** nano-banana-2/edit composites at most 14 reference images. */
+/** Plenty for a thumbnail, and it bounds what one request can send. */
 const MAX_REFERENCE_IMAGES = 14;
 
-const webhookUrl = () => `${env.NEXT_PUBLIC_FAL_WEBHOOK_URL}/api/fal/webhook`;
+/**
+ * Resolved rather than concatenated: a trailing slash on the setting made
+ * "//api/fal/webhook", which redirects, and Fal's deliveries never arrived.
+ */
+const webhookUrl = () =>
+  new URL('/api/fal/webhook', env.NEXT_PUBLIC_FAL_WEBHOOK_URL).toString();
 
 const rejected = (response: string, message: string): SubmitResult => ({
   kind: 'rejected',
@@ -100,6 +110,18 @@ const assertImageCount = (count: unknown): number => {
     );
   }
   return count as number;
+};
+
+const assertFourKAllowed = (fourK: unknown, level: PlanLevel): void => {
+  if (typeof fourK !== 'boolean') {
+    throw new ApiError('fourK must be true or false', 400);
+  }
+  if (fourK && level !== 'premium') {
+    throw new ApiError(
+      `4K images come with the ${levelName('premium')} pack`,
+      403,
+    );
+  }
 };
 
 type GenerationRow = Omit<
@@ -137,6 +159,9 @@ const chargeAndQueue = async (
     aspectRatio: row.aspect_ratio ?? null,
     format: row.content_type ?? null,
     seed: row.seed ?? null,
+    resolution: typeof input.resolution === 'string' ? input.resolution : null,
+    thinking:
+      typeof input.thinking_level === 'string' ? input.thinking_level : null,
     promptChars: row.user_prompt?.length ?? 0,
   });
 
@@ -200,6 +225,7 @@ export const submitGeneration = async (
     userChoices = '',
     tier,
     seed,
+    fourK = false,
   } = body;
   const workflow = parseWorkflow(body.workflow);
 
@@ -235,8 +261,11 @@ export const submitGeneration = async (
     );
   }
 
-  const resolvedTier = resolveTier(tier);
-  const model = getTextToImageModel(resolvedTier);
+  const level = await planLevelOf(user.id);
+  assertFourKAllowed(fourK, level);
+  const quality = renderQuality(level, fourK);
+  const model = textModelFor(tier, level);
+  const resolvedTier = level === 'free' ? 'quality' : resolveTier(tier);
 
   // Only pick a seed where the endpoint honours one, so a recorded seed
   // always reflects what was actually sent.
@@ -244,7 +273,7 @@ export const submitGeneration = async (
 
   // Refuse before the page fetch and the prompt agent, which both run on
   // our account. The atomic charge is still the real guard.
-  const cost = numImages * model.creditsPerImage;
+  const cost = numImages * creditsPerImageFor(model, level);
   assertCanAfford(user.credits, cost);
 
   // What the prompt agent is briefed with, and what we record as the user's
@@ -315,6 +344,7 @@ export const submitGeneration = async (
       outputFormat,
       enableWebSearch: finalPrompt.needs_factual_grounding ?? false,
       seed: usedSeed,
+      quality,
     }),
     {
       user_prompt: recordedPrompt,
@@ -358,6 +388,7 @@ export const submitEdit = async (
     choices = 'random',
     userChoices,
     seed,
+    fourK = false,
   } = body;
   const workflow = parseWorkflow(body.workflow);
 
@@ -402,9 +433,12 @@ export const submitEdit = async (
   // Refuse before the prompt agent, which runs on our account. The atomic
   // charge is still the real guard. A chat edit costs the same whichever
   // model it lands on, so the price is known before the agent picks one.
+  const level = await planLevelOf(user.id);
+  assertFourKAllowed(fourK, level);
+  const quality = renderQuality(level, fourK);
   const cost =
     imageCount *
-    (isChatEdit ? EDIT_MODEL.creditsPerImage : PHOTO_MODEL.creditsPerImage);
+    creditsPerImageFor(isChatEdit ? EDIT_MODEL : PHOTO_MODEL, level);
   assertCanAfford(user.credits, cost);
 
   const finalPrompt: FinalPrompt = isChatEdit
@@ -444,9 +478,8 @@ export const submitEdit = async (
       imageUrls,
       enableWebSearch: finalPrompt.needs_factual_grounding ?? false,
       seed: usedSeed,
-      ...(isChatEdit
-        ? { systemPrompt: EDIT_SYSTEM_PROMPT, thinking: 'minimal' as const }
-        : {}),
+      quality,
+      ...(isChatEdit ? { systemPrompt: EDIT_SYSTEM_PROMPT } : {}),
     }),
     {
       user_prompt: prompt,

@@ -10,6 +10,9 @@ import { PlanGrid } from '@/components/billing/PlanGrid';
 import {
   DRAFT_COST,
   QUALITY_COST,
+  freeThumbnails,
+  isFree,
+  plural,
   whatCreditsBuy,
 } from '@/components/billing/creditMath';
 import { Button } from '@/components/ui/button';
@@ -19,6 +22,8 @@ const BalanceCard = () => {
   const { data, isLoading } = useAuth();
   const credits = data?.credits ?? 0;
   const buys = whatCreditsBuy(credits);
+
+  const free = isFree(data?.level);
 
   const stats = [
     { value: buys.drafts, label: 'draft thumbnails' },
@@ -40,7 +45,9 @@ const BalanceCard = () => {
 
       {!isLoading && (
         <p className='mt-4 text-sm text-foreground/80'>
-          {credits >= DRAFT_COST ? (
+          {free && credits > 0 ? (
+            `Enough for ${plural(freeThumbnails(credits), 'free thumbnail')}. Edits, drafts and 2K come with a pack.`
+          ) : credits >= DRAFT_COST ? (
             <>
               Enough for about{' '}
               <span className='font-mono tabular-nums'>{buys.drafts}</span>{' '}
@@ -55,24 +62,26 @@ const BalanceCard = () => {
       )}
 
       {/* Each figure is "or", not "and": they draw on the same balance. */}
-      <dl className='mt-6 grid grid-cols-3 divide-x rounded-xl border bg-background'>
-        {stats.map((s) => (
-          <div key={s.label} className='px-3 py-3 sm:px-4'>
-            <dd className='font-mono text-xl tabular-nums'>
-              {isLoading ? '—' : s.value}
-            </dd>
-            <dt className='mt-0.5 text-xs leading-snug text-muted-foreground'>
-              {s.label}
-            </dt>
-          </div>
-        ))}
-      </dl>
+      {!free && (
+        <dl className='mt-6 grid grid-cols-3 divide-x rounded-xl border bg-background'>
+          {stats.map((s) => (
+            <div key={s.label} className='px-3 py-3 sm:px-4'>
+              <dd className='font-mono text-xl tabular-nums'>
+                {isLoading ? '—' : s.value}
+              </dd>
+              <dt className='mt-0.5 text-xs leading-snug text-muted-foreground'>
+                {s.label}
+              </dt>
+            </div>
+          ))}
+        </dl>
+      )}
 
       <div className='mt-6 flex flex-wrap items-center gap-3 sm:mt-auto sm:pt-6'>
         <Button asChild variant='brand' size='lg' className='rounded-lg'>
           <Link href='/studio/text-to-image'>Open the studio</Link>
         </Button>
-        {!isLoading && credits > 0 && credits < QUALITY_COST && (
+        {!isLoading && !free && credits > 0 && credits < QUALITY_COST && (
           <span className='text-xs text-muted-foreground'>
             A quality thumbnail needs {QUALITY_COST} credits.
           </span>

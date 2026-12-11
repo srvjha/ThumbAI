@@ -118,6 +118,7 @@ export const LibraryFilters = ({
             { value: 'COMPLETED', label: 'Completed' },
             { value: 'PENDING', label: 'In progress' },
             { value: 'FAILED', label: 'Failed' },
+            { value: 'CANCELLED', label: 'Cancelled' },
           ]}
         />
         <FilterSelect

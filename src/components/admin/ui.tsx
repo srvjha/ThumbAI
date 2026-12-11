@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { TableCell } from '@/components/ui/table';
 import {
   Tooltip,
   TooltipContent,
@@ -291,6 +292,10 @@ const STATUS_STYLES: Record<string, { label: string; className: string }> = {
     className: 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10',
   },
   FAILED: { label: 'Failed', className: 'text-destructive bg-destructive/10' },
+  CANCELLED: {
+    label: 'Cancelled',
+    className: 'text-muted-foreground bg-secondary',
+  },
   PENDING: { label: 'Queued', className: 'text-muted-foreground bg-secondary' },
   IN_PROGRESS: {
     label: 'Running',
@@ -312,6 +317,15 @@ export const GenStatus = ({ status }: { status: string }) => {
     </span>
   );
 };
+
+/** A two-line prompt preview; the row opens the full text. */
+export const PromptCell = ({ prompt }: { prompt: string }) => (
+  <TableCell className='max-w-72 min-w-48 whitespace-normal'>
+    <p className='line-clamp-2 text-sm break-words' title={prompt}>
+      {prompt || <span className='text-muted-foreground'>—</span>}
+    </p>
+  </TableCell>
+);
 
 export const Pill = ({
   children,

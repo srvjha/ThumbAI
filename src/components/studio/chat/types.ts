@@ -9,6 +9,8 @@ export interface ChatSettings {
   tier: ModelTier;
   numImages: number;
   outputFormat: OutputFormat;
+  /** Render in 4K; premium accounts only. */
+  fourK: boolean;
   /** Words to set on the thumbnail; folded into the prompt. */
   overlayText: string;
   stylePreset: string;
@@ -75,7 +77,7 @@ export type Turn =
       /** The design type it picked, e.g. "Coding". */
       archetype?: string | null;
       headline?: string | null;
-      /** The image model's display name, e.g. "Nano Banana Pro". */
+      /** The image model's display name, e.g. "Nano Banana 3". */
       modelName?: string;
       /** The server's generation rows, one per format. */
       generationIds?: string[];

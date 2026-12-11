@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GEN_STATUS } from '@prisma/client';
 import { db } from '@/db';
-import { scheduleStaleReconcile } from '@/server/generations/results';
-import { EDIT_MODEL, PHOTO_MODEL } from '@/config/models';
+import {
+  isCancelled,
+  scheduleStaleReconcile,
+} from '@/server/generations/results';
+import { EDIT_MODEL } from '@/config/models';
 import { ApiResponse } from '@/utils/ApiResponse';
 import type {
   AnalyticsData,
@@ -11,7 +14,7 @@ import type {
   SeriesPoint,
 } from '@/components/dashboard/types';
 import {
-  estimateCredits,
+  creditsCharged,
   generationSelect,
   toGenerationItem,
 } from '@/server/generations/queries';
@@ -94,11 +97,13 @@ export const GET = async (req: NextRequest) => {
         select: {
           createdAt: true,
           status: true,
+          error: true,
           num_of_images: true,
           model_used: true,
           model_tier: true,
           model_endpoint: true,
           aspect_ratio: true,
+          CreditTransaction: { select: { type: true, amount: true } },
         },
       }),
       db.order.findMany({
@@ -153,18 +158,21 @@ export const GET = async (req: NextRequest) => {
     let images = 0;
     let completed = 0;
     let failed = 0;
+    let cancelled = 0;
     let pending = 0;
     let creditsSpent = 0;
 
     for (const row of rows) {
-      const isFailed = row.status === GEN_STATUS.FAILED;
+      const wasCancelled = isCancelled(row);
+      const isFailed = row.status === GEN_STATUS.FAILED && !wasCancelled;
       const isDone = row.status === GEN_STATUS.COMPLETED;
       const produced = isDone ? (row.num_of_images ?? 1) : 0;
-      // Failed generations are refunded, so they cost nothing. Spend isn't
-      // stored per row; this is an estimate (see estimateCredits).
-      const cost = isFailed ? 0 : estimateCredits(row);
+      // Failed and cancelled generations are refunded, so they cost nothing.
+      const charged = creditsCharged(row);
+      const cost = isFailed || wasCancelled ? 0 : charged;
 
       if (isDone) completed += 1;
+      else if (wasCancelled) cancelled += 1;
       else if (isFailed) failed += 1;
       else pending += 1;
       images += produced;
@@ -183,13 +191,16 @@ export const GET = async (req: NextRequest) => {
       heatmap[(local.getUTCDay() + 6) % 7][local.getUTCHours()] += 1;
 
       tally(byWorkflow, row.model_used ?? 'UNKNOWN', produced, cost);
-      // The edit model has no tiers; label it rather than guessing.
+      // Edits and photo designs have no tier and share an endpoint; the
+      // price per image tells them apart.
+      const perImage = charged / (row.num_of_images ?? 1);
       const tier =
-        row.model_endpoint === EDIT_MODEL.endpointId
-          ? 'EDIT'
-          : row.model_endpoint === PHOTO_MODEL.endpointId
-            ? 'PHOTO'
-            : (row.model_tier ?? 'UNKNOWN');
+        row.model_tier ??
+        (!row.model_endpoint
+          ? 'UNKNOWN'
+          : perImage === EDIT_MODEL.creditsPerImage
+            ? 'EDIT'
+            : 'PHOTO');
       tally(byTier, tier, produced, cost);
       tally(byAspect, row.aspect_ratio ?? 'UNKNOWN', produced, cost);
     }
@@ -212,6 +223,7 @@ export const GET = async (req: NextRequest) => {
         images,
         completed,
         failed,
+        cancelled,
         pending,
         successRate: finished ? completed / finished : null,
         creditsSpent,

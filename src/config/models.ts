@@ -14,12 +14,37 @@ import {
   THUMBNAIL_SYSTEM_PROMPT,
   type ModelFamily,
 } from '@/server/prompts/imageRules';
+import type { PlanLevel } from '@/config/plans';
 
 export type ModelTier = 'draft' | 'quality';
 
 export type AspectRatio = '16:9' | '9:16';
 
 export type OutputFormat = 'jpeg' | 'png' | 'webp';
+
+export interface RenderQuality {
+  resolution: '1K' | '2K' | '4K';
+  /**
+   * How much the model plans before drawing. Costs more and takes longer,
+   * and helps with busy layouts, faces and lettering.
+   */
+  thinking: 'minimal' | 'medium' | 'high';
+}
+
+/** What each plan's images are made at. Premium may also ask for 4K. */
+export const LEVEL_QUALITY: Record<PlanLevel, RenderQuality> = {
+  free: { resolution: '1K', thinking: 'medium' },
+  standard: { resolution: '2K', thinking: 'medium' },
+  premium: { resolution: '2K', thinking: 'high' },
+};
+
+export const renderQuality = (
+  level: PlanLevel,
+  fourK = false,
+): RenderQuality =>
+  fourK && level === 'premium'
+    ? { ...LEVEL_QUALITY[level], resolution: '4K' }
+    : LEVEL_QUALITY[level];
 
 export interface ModelInputOptions {
   prompt: string;
@@ -45,11 +70,8 @@ export interface ModelInputOptions {
    * EDIT_SYSTEM_PROMPT so design rules can't restyle what should stay put.
    */
   systemPrompt?: string;
-  /**
-   * Gemini's planning effort. Composing a new design from photos benefits;
-   * a targeted chat edit does not, and Google advises the low setting there.
-   */
-  thinking?: 'minimal' | 'high';
+  /** From the user's plan. Draft has one fixed quality and ignores it. */
+  quality: RenderQuality;
 }
 
 export interface ModelDefinition {
@@ -62,7 +84,7 @@ export interface ModelDefinition {
   family: ModelFamily;
   /** App credits charged per generated image. */
   creditsPerImage: number;
-  /** Approximate Fal cost per image, in USD. For budgeting and admin views. */
+  /** Approximate Fal cost per image at 2K, in USD. For budgeting. */
   usdPerImage: number;
   /**
    * Whether the endpoint accepts a seed. gpt-image-2 does not, so Draft
@@ -111,34 +133,46 @@ const draftModel: ModelDefinition = {
   }),
 };
 
-const qualityModel: ModelDefinition = {
-  endpointId: 'fal-ai/nano-banana-pro',
-  label: 'Quality',
-  modelName: 'Nano Banana Pro',
-  description: 'Sharpest typography and face consistency. Slower.',
-  family: 'gemini',
-  creditsPerImage: 3,
-  usdPerImage: 0.15,
-  supportsSeed: true,
-  supportsWebSearch: true,
-  buildInput: ({
+/**
+ * Input for the nano-banana-3 endpoints, which share one schema; the edit
+ * endpoint adds `image_urls`. `thinking` overrides the plan's level.
+ */
+const nanoBananaInput =
+  (thinking?: RenderQuality['thinking']) =>
+  ({
     prompt,
     aspectRatio,
     numImages,
     outputFormat,
+    imageUrls,
     seed,
     enableWebSearch,
     systemPrompt = THUMBNAIL_SYSTEM_PROMPT,
-  }) => ({
+    quality,
+  }: ModelInputOptions) => ({
     prompt,
     system_prompt: systemPrompt,
+    ...(imageUrls ? { image_urls: imageUrls } : {}),
     aspect_ratio: aspectRatio,
-    resolution: '2K',
+    resolution: quality.resolution,
+    thinking_level: thinking ?? quality.thinking,
     num_images: numImages,
     output_format: outputFormat,
     enable_web_search: enableWebSearch ?? false,
     ...(seed === undefined ? {} : { seed }),
-  }),
+  });
+
+const qualityModel: ModelDefinition = {
+  endpointId: 'google/nano-banana-3',
+  label: 'Quality',
+  modelName: 'Nano Banana 3',
+  description: 'Sharpest typography and face consistency. Slower.',
+  family: 'gemini',
+  creditsPerImage: 3,
+  usdPerImage: 0.095,
+  supportsSeed: true,
+  supportsWebSearch: true,
+  buildInput: nanoBananaInput(),
 };
 
 export const TEXT_TO_IMAGE_MODELS: Record<ModelTier, ModelDefinition> = {
@@ -148,97 +182,64 @@ export const TEXT_TO_IMAGE_MODELS: Record<ModelTier, ModelDefinition> = {
 
 /**
  * Chat edits that leave people and layout alone (new wording, colours, a
- * different background) run on nano-banana-2/edit: quick, cheap, and good at
- * changing one thing. Anything that redraws a person goes to PHOTO_MODEL.
+ * different background). Minimal thinking on every plan: it is quick, cheap
+ * and enough for changing one thing. Anything that redraws a person goes to PHOTO_MODEL.
  */
 export const EDIT_MODEL: ModelDefinition = {
-  endpointId: 'fal-ai/nano-banana-2/edit',
+  endpointId: 'google/nano-banana-3/edit',
   label: 'Edit',
-  modelName: 'Nano Banana 2',
-  description: 'Edits and composites up to 14 reference images.',
+  modelName: 'Nano Banana 3',
+  description: 'Changes one thing and keeps the rest.',
   family: 'gemini',
   creditsPerImage: 2,
-  usdPerImage: 0.08,
+  usdPerImage: 0.065,
   supportsSeed: true,
   supportsWebSearch: true,
-  buildInput: ({
-    prompt,
-    aspectRatio,
-    numImages,
-    outputFormat,
-    imageUrls = [],
-    seed,
-    enableWebSearch,
-    systemPrompt = THUMBNAIL_SYSTEM_PROMPT,
-    thinking = 'high',
-  }) => ({
-    prompt,
-    system_prompt: systemPrompt,
-    image_urls: imageUrls,
-    aspect_ratio: aspectRatio,
-    resolution: '1K',
-    num_images: numImages,
-    output_format: outputFormat,
-    thinking_level: thinking,
-    enable_web_search: enableWebSearch ?? false,
-    ...(seed === undefined ? {} : { seed }),
-  }),
+  buildInput: nanoBananaInput('minimal'),
 };
 
 /**
  * Designs built from the user's photos, and chat edits that redraw a person
- * or the layout. Pro plans the whole image before drawing (its thinking
- * cannot be turned off), which is what keeps a real face recognisable while
- * relighting it into a new scene, and what lets "the arm is cut off" be
- * repaired rather than patched; nano-banana-2 at 1K did neither well.
+ * or the layout. The same endpoint as EDIT_MODEL, but planning the whole
+ * image first, which keeps a real face recognisable in a new scene and
+ * lets "the arm is cut off" be repaired rather than patched.
  */
 export const PHOTO_MODEL: ModelDefinition = {
-  endpointId: 'fal-ai/nano-banana-pro/edit',
+  endpointId: 'google/nano-banana-3/edit',
   label: 'Photo',
-  modelName: 'Nano Banana Pro',
+  modelName: 'Nano Banana 3',
   description: 'Designs around your photos and keeps your face.',
   family: 'gemini',
   creditsPerImage: 3,
-  usdPerImage: 0.15,
+  usdPerImage: 0.105,
   supportsSeed: true,
   supportsWebSearch: true,
-  buildInput: ({
-    prompt,
-    aspectRatio,
-    numImages,
-    outputFormat,
-    imageUrls = [],
-    seed,
-    enableWebSearch,
-    systemPrompt = THUMBNAIL_SYSTEM_PROMPT,
-  }) => ({
-    prompt,
-    system_prompt: systemPrompt,
-    image_urls: imageUrls,
-    aspect_ratio: aspectRatio,
-    resolution: '2K',
-    num_images: numImages,
-    output_format: outputFormat,
-    enable_web_search: enableWebSearch ?? false,
-    ...(seed === undefined ? {} : { seed }),
-  }),
+  buildInput: nanoBananaInput(),
+};
+
+/** Rates of endpoints no longer in use, for the generations that ran on them. */
+const RETIRED_ENDPOINT_CREDITS: Record<string, number> = {
+  'fal-ai/nano-banana-pro': 3,
+  'fal-ai/nano-banana-pro/edit': 3,
+  'fal-ai/nano-banana-2/edit': 2,
 };
 
 /**
- * Credits charged per image by the endpoint a generation ran on. Keyed by
- * endpoint rather than workflow because chat edits are recorded under the
- * workflow they started from but billed at the edit rate. Unknown endpoints
- * (rows predating the column) fall back to the cheapest rate.
+ * Credits per image by endpoint, for generations from before the credit
+ * ledger. Anything newer has its real charge there, which is the only way to
+ * tell a photo design from a chat edit: they share an endpoint but not a
+ * price. Unknown endpoints fall back to the cheapest rate.
  */
 export const creditsPerImageForEndpoint = (
   endpointId: string | null | undefined,
 ): number => {
+  if (!endpointId) return 1;
   const model = [
     ...Object.values(TEXT_TO_IMAGE_MODELS),
     EDIT_MODEL,
     PHOTO_MODEL,
   ].find((candidate) => candidate.endpointId === endpointId);
-  return model?.creditsPerImage ?? 1;
+  return model?.creditsPerImage ?? RETIRED_ENDPOINT_CREDITS[endpointId] ?? 1;
 };
 
 export const DEFAULT_TIER: ModelTier = 'draft';
@@ -251,6 +252,27 @@ export const resolveTier = (value: unknown): ModelTier =>
 
 export const getTextToImageModel = (tier: unknown): ModelDefinition =>
   TEXT_TO_IMAGE_MODELS[resolveTier(tier)];
+
+/**
+ * The text-to-image model a request runs on. The one free thumbnail is the
+ * product's sample, so it always runs on the good model, never on Draft.
+ */
+export const textModelFor = (
+  tier: unknown,
+  level: PlanLevel,
+): ModelDefinition =>
+  level === 'free' ? qualityModel : getTextToImageModel(tier);
+
+/** A new design at the free level; equals FREE_PLAN.credits. */
+export const FREE_THUMBNAIL_CREDITS = 1;
+
+export const creditsPerImageFor = (
+  model: ModelDefinition,
+  level: PlanLevel,
+): number =>
+  level === 'free' && model !== EDIT_MODEL
+    ? FREE_THUMBNAIL_CREDITS
+    : model.creditsPerImage;
 
 export const ASPECT_RATIOS: AspectRatio[] = ['16:9', '9:16'];
 

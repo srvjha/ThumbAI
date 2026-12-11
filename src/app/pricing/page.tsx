@@ -3,9 +3,9 @@ import Link from 'next/link';
 import { SignedIn, SignedOut } from '@clerk/nextjs';
 import { CreditCostTable } from '@/components/billing/CreditCostTable';
 import { CreditEstimator } from '@/components/billing/CreditEstimator';
+import { PlanComparison } from '@/components/billing/PlanComparison';
 import { PlanGrid } from '@/components/billing/PlanGrid';
 import { Button } from '@/components/ui/button';
-import { FREE_PLAN } from '@/config/plans';
 import { CheckoutReturn } from '@/components/billing/CheckoutReturn';
 
 export const metadata: Metadata = {
@@ -31,11 +31,19 @@ const FAQ = [
   },
   {
     q: 'Can I get a refund?',
-    a: 'No. Credit packs are delivered instantly and are non-refundable, which is why you get free credits to try first. If you are charged twice or your credits never arrive, email us and we will fix it.',
+    a: 'No. Credit packs are delivered instantly and are non-refundable, which is why your first thumbnail is free to try. If you are charged twice or your credits never arrive, email us and we will fix it.',
   },
   {
     q: 'Draft or Quality?',
-    a: 'Draft is fast, renders text cleanly and costs 1 credit, which suits most thumbnails. Quality costs 3 credits and uses a slower model with sharper typography and stronger face consistency, which is worth it when a design leans on a recognisable person.',
+    a: 'Draft runs on GPT Image 2 and costs 1 credit, which suits trying out ideas. Quality runs on Nano Banana 3 and costs 3 credits, with sharper lettering and a higher resolution. Thumbnails from your own photo always use Nano Banana 3.',
+  },
+  {
+    q: 'What is different about Business Elite?',
+    a: 'It renders in our most detailed mode, which plans the image for longer and helps with busy designs, faces and lettering, and you can switch on 4K for the same credits. Credits also cost less each.',
+  },
+  {
+    q: 'What if I buy a smaller pack later?',
+    a: 'You keep the quality of the best pack you have bought. A refunded pack does not count.',
   },
   {
     q: 'How do I pay?',
@@ -43,7 +51,7 @@ const FAQ = [
   },
   {
     q: 'What do I get for free?',
-    a: `${FREE_PLAN.credits} credits when you sign up, no card required. That is enough to judge the output before paying anything.`,
+    a: 'One thumbnail when you sign up, made with Nano Banana 3 in 1K from a prompt, your photo or a blog post. No card required. Edits, drafts and larger sizes come with a credit pack.',
   },
 ];
 
@@ -69,6 +77,18 @@ export default function PricingPage() {
           <PlanGrid includeFree />
         </section>
 
+        <section className='mt-24'>
+          <h2 className='font-serif text-4xl tracking-tight sm:text-5xl'>
+            What each plan makes
+          </h2>
+          <p className='mt-3 mb-8 max-w-xl text-muted-foreground'>
+            Your images are made at the level of the best pack you have bought.
+            1K already covers YouTube&apos;s 1280 × 720; 2K and 4K stay sharp
+            when you crop, zoom or reuse the image somewhere bigger.
+          </p>
+          <PlanComparison />
+        </section>
+
         <section className='mt-24 grid gap-8 lg:grid-cols-[1fr_1.3fr] lg:gap-14'>
           <div>
             <h2 className='font-serif text-4xl tracking-tight sm:text-5xl'>
@@ -76,9 +96,8 @@ export default function PricingPage() {
             </h2>
             <p className='mt-4 max-w-md text-muted-foreground'>
               A pack&apos;s credit count is not its thumbnail count. Each image
-              costs credits based on the model behind it, so a pack stretches
-              furthest on Draft, the default and the right call for most
-              uploads.
+              costs credits based on the model behind it. Try ideas on Draft,
+              then spend three credits on the one you publish.
             </p>
           </div>
           <CreditCostTable />
@@ -121,10 +140,10 @@ export default function PricingPage() {
 
         <section className='mt-24 rounded-2xl border bg-card px-6 py-12 text-center sm:px-12 sm:py-16'>
           <h2 className='mx-auto max-w-2xl font-serif text-4xl tracking-tight sm:text-5xl'>
-            Start with {FREE_PLAN.credits} free credits.
+            Your first thumbnail is free.
           </h2>
           <p className='mx-auto mt-3 max-w-md text-muted-foreground'>
-            Make a few thumbnails, see if they beat what you have, then decide.
+            Make one, see if it beats what you have, then decide.
           </p>
           <div className='mt-8 flex justify-center'>
             <SignedOut>

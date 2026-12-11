@@ -5,7 +5,6 @@ import {
   LegalPage,
   Section,
 } from '@/components/legal/LegalPage';
-import { FREE_PLAN } from '@/config/plans';
 
 export const metadata: Metadata = {
   title: 'Terms of Service',
@@ -60,14 +59,15 @@ export default function TermsPage() {
       <Section title='Credits and payment'>
         <ul>
           <li>
-            New accounts get {FREE_PLAN.credits} free credits. Further credits
-            are sold in one-time packs, priced in US dollars on the{' '}
+            New accounts get one free thumbnail. Further credits are sold in
+            one-time packs, priced in US dollars on the{' '}
             <Link href='/pricing'>pricing page</Link>. There is no subscription.
           </li>
           <li>
             Each image uses credits according to the model behind it, as shown
             on the pricing page. Credits do not expire, have no cash value, and
-            cannot be transferred or resold.
+            cannot be transferred or resold. Image quality follows the best pack
+            you have bought, as shown on the same page.
           </li>
           <li>
             Payments are processed by Dodo Payments, which acts as merchant of

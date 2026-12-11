@@ -11,10 +11,12 @@ import {
   DEFAULT_TIER,
   EDIT_MODEL,
   PHOTO_MODEL,
-  TEXT_TO_IMAGE_MODELS,
+  creditsPerImageFor,
   isAspectRatio,
+  textModelFor,
 } from '@/config/models';
 import type { AspectRatio } from '@/config/models';
+import type { PlanLevel } from '@/config/plans';
 import type { ImageData } from '@/components/shared/imageUtils';
 import type { GenerationItem } from '@/components/dashboard/types';
 import { composePrompt } from '../presets';
@@ -34,18 +36,29 @@ export const DEFAULT_SETTINGS: ChatSettings = {
   tier: DEFAULT_TIER,
   numImages: 1,
   outputFormat: 'jpeg',
+  fourK: false,
   overlayText: '',
   stylePreset: '',
   guided: false,
 };
 
+const modelFor = (
+  request: Omit<GenerationRequest, 'text'>,
+  level: PlanLevel,
+) =>
+  request.target
+    ? EDIT_MODEL
+    : request.attachments.length > 0
+      ? PHOTO_MODEL
+      : textModelFor(request.settings.tier, level);
+
 /** Credits a request will take, mirroring what the API charges. */
-export const costOf = (request: Omit<GenerationRequest, 'text'>) => {
-  if (request.target) return EDIT_MODEL.creditsPerImage;
-  const perImage =
-    request.attachments.length > 0
-      ? PHOTO_MODEL.creditsPerImage
-      : TEXT_TO_IMAGE_MODELS[request.settings.tier].creditsPerImage;
+export const costOf = (
+  request: Omit<GenerationRequest, 'text'>,
+  level: PlanLevel,
+) => {
+  const perImage = creditsPerImageFor(modelFor(request, level), level);
+  if (request.target) return perImage;
   return (
     perImage *
     request.settings.numImages *
@@ -102,19 +115,6 @@ const reshapeTo = (text: string, from: string): AspectRatio | null => {
   return null;
 };
 
-/**
- * The image model's display name, known before the server answers. A chat
- * edit may move up to Pro once the server sees what it changes; the badge
- * then takes the server's answer.
- */
-const modelNameFor = (request: GenerationRequest) =>
-  (request.target
-    ? EDIT_MODEL
-    : request.attachments.length > 0
-      ? PHOTO_MODEL
-      : TEXT_TO_IMAGE_MODELS[request.settings.tier]
-  ).modelName;
-
 const EDIT_SUGGESTIONS = [
   'Make the headline bigger and bolder',
   'Give the background more contrast so the subject pops',
@@ -159,6 +159,7 @@ export const useStudioChat = (mode: StudioMode) => {
     new Map<string, { controller: AbortController; ids: string[] }>(),
   );
 
+  const level = account?.level ?? 'free';
   const workflow = modeById(mode).workflow;
 
   const latestImage = useMemo(() => {
@@ -244,6 +245,7 @@ export const useStudioChat = (mode: StudioMode) => {
         prompt: text,
         numImages: 1,
         outputFormat: s.outputFormat,
+        fourK: s.fourK,
         images_urls: [edit.url, ...referenceUrls],
         aspectRatio,
         workflow,
@@ -255,6 +257,7 @@ export const useStudioChat = (mode: StudioMode) => {
         prompt: composePrompt(text, s.overlayText, s.stylePreset),
         numImages: s.numImages,
         outputFormat: s.outputFormat,
+        fourK: s.fourK,
         images_urls: referenceUrls,
         aspectRatio,
         workflow: 'IMAGE_TO_IMAGE',
@@ -266,6 +269,7 @@ export const useStudioChat = (mode: StudioMode) => {
         blogUrl: text.trim(),
         numImages: s.numImages,
         outputFormat: s.outputFormat,
+        fourK: s.fourK,
         aspectRatio,
         workflow: 'URL_TO_IMAGE',
         tier: s.tier,
@@ -276,6 +280,7 @@ export const useStudioChat = (mode: StudioMode) => {
       prompt: composePrompt(text, s.overlayText, s.stylePreset),
       numImages: s.numImages,
       outputFormat: s.outputFormat,
+      fourK: s.fourK,
       aspectRatio,
       workflow: 'TEXT_TO_IMAGE',
       tier: s.tier,
@@ -285,7 +290,7 @@ export const useStudioChat = (mode: StudioMode) => {
 
   const run = useCallback(
     async (request: GenerationRequest) => {
-      const cost = costOf(request);
+      const cost = costOf(request, level);
       if (account?.credits !== undefined && account.credits < cost) {
         toast.error(
           `This needs ${cost} credits and you have ${account.credits}.`,
@@ -314,7 +319,8 @@ export const useStudioChat = (mode: StudioMode) => {
           ratios,
           images: [],
           startedAt,
-          modelName: modelNameFor(request),
+          // The server's answer replaces this once it has one.
+          modelName: modelFor(request, level).modelName,
           generationIds: [],
         },
       ]);
@@ -384,7 +390,15 @@ export const useStudioChat = (mode: StudioMode) => {
     },
     // submitOne and resolveAttachments only read their arguments and mode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [account?.credits, patch, refetchAccount, queryClient, mode, workflow],
+    [
+      account?.credits,
+      level,
+      patch,
+      refetchAccount,
+      queryClient,
+      mode,
+      workflow,
+    ],
   );
 
   const send = useCallback(
@@ -535,6 +549,7 @@ export const useStudioChat = (mode: StudioMode) => {
     busy,
     suggestion,
     balance: account?.credits,
+    level,
     send,
     answerQuestions,
     rerun,

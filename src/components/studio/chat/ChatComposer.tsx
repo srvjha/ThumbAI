@@ -31,8 +31,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { TEXT_TO_IMAGE_MODELS, type OutputFormat } from '@/config/models';
-import { formatCredits } from '@/config/plans';
+import {
+  TEXT_TO_IMAGE_MODELS,
+  renderQuality,
+  textModelFor,
+  type OutputFormat,
+} from '@/config/models';
+import { formatCredits, levelName, type PlanLevel } from '@/config/plans';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import {
   AspectToggle,
@@ -69,14 +75,19 @@ const SettingsMenu = ({
   settings,
   onChange,
   usesEditModel,
+  level,
 }: {
   settings: ChatSettings;
   onChange: (next: Partial<ChatSettings>) => void;
   usesEditModel: boolean;
+  level: PlanLevel;
 }) => {
+  const drafting =
+    !usesEditModel && level !== 'free' && settings.tier === 'draft';
   const summary = [
     settings.aspectRatios.join(' + ') || 'No format',
-    usesEditModel ? null : TEXT_TO_IMAGE_MODELS[settings.tier].label,
+    usesEditModel ? null : textModelFor(settings.tier, level).label,
+    drafting ? null : renderQuality(level, settings.fourK).resolution,
     settings.numImages > 1 ? `×${settings.numImages}` : null,
   ]
     .filter(Boolean)
@@ -108,7 +119,7 @@ const SettingsMenu = ({
           </p>
         </div>
         <div className='flex gap-3'>
-          {!usesEditModel && (
+          {!usesEditModel && level !== 'free' && (
             <div className='min-w-0 flex-1'>
               <p className='mb-1.5 text-[13px] font-medium'>Model</p>
               <ModelSelect
@@ -125,6 +136,31 @@ const SettingsMenu = ({
               onChange={(numImages) => onChange({ numImages })}
             />
           </div>
+        </div>
+        <div className='flex items-center justify-between gap-3'>
+          <label htmlFor='four-k' className='text-[13px] font-medium'>
+            4K
+            <span className='block text-xs font-normal text-muted-foreground'>
+              {level !== 'premium' ? (
+                <>
+                  Comes with{' '}
+                  <Link href='/pricing' className='text-brand hover:underline'>
+                    {levelName('premium')}
+                  </Link>
+                </>
+              ) : drafting ? (
+                'Pick the Quality model to use 4K.'
+              ) : (
+                'Same credits. Can take a few minutes.'
+              )}
+            </span>
+          </label>
+          <Switch
+            id='four-k'
+            checked={settings.fourK && level === 'premium' && !drafting}
+            disabled={level !== 'premium' || drafting}
+            onCheckedChange={(fourK) => onChange({ fourK })}
+          />
         </div>
         <div>
           <label
@@ -196,6 +232,7 @@ export const ChatComposer = forwardRef<
     pickTarget,
     busy,
     balance,
+    level,
     send,
     suggestion,
   } = chat;
@@ -225,7 +262,7 @@ export const ChatComposer = forwardRef<
     setAttachments((prev) => prev.filter((a) => a.id !== id));
 
   const request = { target: target ?? undefined, attachments, settings };
-  const cost = costOf(request);
+  const cost = costOf(request, level);
   const short = balance !== undefined && balance < cost;
   const empty = !text.trim() && attachments.length === 0;
   const usesEditModel = !!target || attachments.length > 0;
@@ -417,6 +454,7 @@ export const ChatComposer = forwardRef<
             settings={settings}
             onChange={update}
             usesEditModel={usesEditModel}
+            level={level}
           />
           {!target && (
             <>

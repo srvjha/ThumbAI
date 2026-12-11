@@ -12,8 +12,14 @@ import {
   TIER,
 } from '@prisma/client';
 import { db } from '@/db';
+import { levelOf } from '@/config/plans';
 import { ApiError } from '@/server/errors';
 import { recordCreditChange } from '@/server/credits';
+import {
+  CANCELLED_WHERE,
+  FAILED_WHERE,
+  isCancelled,
+} from '@/server/generations/results';
 
 /**
  * Everything the admin panel reads and does. Prompts are returned so the
@@ -49,8 +55,53 @@ const pageOf = (params: URLSearchParams) => {
   return Number.isInteger(page) && page > 0 ? page : 1;
 };
 
+/** Enough of a prompt for a table row; the generation's detail has it all. */
+const promptPreview = (prompt: string) => prompt.trim().slice(0, 240);
+
 const query = (params: URLSearchParams) =>
   params.get('q')?.trim().slice(0, 200) || undefined;
+
+// What admins see as a status: a user's own cancel is not a failure.
+const OUTCOMES = [...Object.values(GEN_STATUS), 'CANCELLED'] as const;
+type Outcome = (typeof OUTCOMES)[number];
+
+const outcomeOf = (row: {
+  status: GEN_STATUS;
+  error: string | null;
+}): { status: Outcome; error: string | null } =>
+  isCancelled(row)
+    ? { status: 'CANCELLED', error: null }
+    : { status: row.status, error: row.error };
+
+const outcomeWhere = (outcome: Outcome): Prisma.ThumbnailWhereInput => {
+  if (outcome === 'CANCELLED') return CANCELLED_WHERE;
+  if (outcome === 'FAILED') return FAILED_WHERE;
+  return { status: outcome };
+};
+
+const countOutcomes = async (
+  where: Prisma.ThumbnailWhereInput,
+): Promise<Record<Outcome, number>> => {
+  const [rest, cancelled] = await Promise.all([
+    db.thumbnail.groupBy({
+      by: ['status'],
+      where: {
+        AND: [where, { OR: [{ status: { not: 'FAILED' } }, FAILED_WHERE] }],
+      },
+      _count: { _all: true },
+    }),
+    db.thumbnail.count({ where: { AND: [where, CANCELLED_WHERE] } }),
+  ]);
+  const of = (s: GEN_STATUS) =>
+    rest.find((r) => r.status === s)?._count._all ?? 0;
+  return {
+    COMPLETED: of('COMPLETED'),
+    FAILED: of('FAILED'),
+    CANCELLED: cancelled,
+    PENDING: of('PENDING'),
+    IN_PROGRESS: of('IN_PROGRESS'),
+  };
+};
 
 // ---------------------------------------------------------------- users --
 
@@ -135,6 +186,7 @@ export const listUsers = async ({
         last_active_at: true,
         createdAt: true,
         _count: { select: { Thumbnail: true } },
+        Order: { where: { status: 'paid' }, select: { productId: true } },
         PromptFlag: {
           where: { resolved_at: null },
           select: { severity: true },
@@ -155,7 +207,7 @@ export const listUsers = async ({
   ]);
 
   return {
-    users: rows.map(({ _count, PromptFlag, Visitor, ...user }) => {
+    users: rows.map(({ _count, Order, PromptFlag, Visitor, ...user }) => {
       const lastSeen = Visitor[0]?.last_seen_at;
       return {
         id: user.id,
@@ -164,6 +216,7 @@ export const listUsers = async ({
         imageUrl: user.profile_img,
         credits: user.credits,
         plan: user.plan,
+        level: levelOf(Order.map((o) => o.productId)),
         role: user.role,
         country: user.country,
         city: user.city,
@@ -187,7 +240,7 @@ export const listUsers = async ({
   };
 };
 
-/** Everything about one user, short of what they typed. */
+/** Everything about one user. Prompts are previews; see getGenerationDetail. */
 export const getUserDetail = async (id: string) => {
   const user = await db.user.findUnique({
     where: { id },
@@ -203,6 +256,7 @@ export const getUserDetail = async (id: string) => {
           model_tier: true,
           aspect_ratio: true,
           num_of_images: true,
+          user_prompt: true,
           error: true,
           createdAt: true,
           completed_at: true,
@@ -224,12 +278,8 @@ export const getUserDetail = async (id: string) => {
   });
   if (!user) throw new ApiError('User not found', 404);
 
-  const [byStatus, spent] = await Promise.all([
-    db.thumbnail.groupBy({
-      by: ['status'],
-      where: { user_id: id },
-      _count: { _all: true },
-    }),
+  const [outcomes, spent] = await Promise.all([
+    countOutcomes({ user_id: id }),
     db.creditTransaction.aggregate({
       where: {
         user_id: id,
@@ -238,8 +288,6 @@ export const getUserDetail = async (id: string) => {
       _sum: { amount: true },
     }),
   ]);
-  const statusCount = (s: GEN_STATUS) =>
-    byStatus.find((b) => b.status === s)?._count._all ?? 0;
 
   return {
     id: user.id,
@@ -249,6 +297,9 @@ export const getUserDetail = async (id: string) => {
     clerkId: user.clerk_id,
     credits: user.credits,
     plan: user.plan,
+    level: levelOf(
+      user.Order.filter((o) => o.status === 'paid').map((o) => o.productId),
+    ),
     role: user.role,
     country: user.country,
     region: user.region,
@@ -262,9 +313,10 @@ export const getUserDetail = async (id: string) => {
     deletedAt: user.deleted_at,
     thumbnailCount: user._count.Thumbnail,
     stats: {
-      completed: statusCount('COMPLETED'),
-      failed: statusCount('FAILED'),
-      open: statusCount('PENDING') + statusCount('IN_PROGRESS'),
+      completed: outcomes.COMPLETED,
+      failed: outcomes.FAILED,
+      cancelled: outcomes.CANCELLED,
+      open: outcomes.PENDING + outcomes.IN_PROGRESS,
       creditsSpent: -(spent._sum.amount ?? 0),
       paid:
         user.Order.filter(
@@ -273,13 +325,13 @@ export const getUserDetail = async (id: string) => {
     },
     thumbnails: user.Thumbnail.map((thumb) => ({
       id: thumb.id,
-      status: thumb.status,
+      ...outcomeOf(thumb),
       imageUrl: thumb.image_url,
       workflow: thumb.model_used,
       tier: thumb.model_tier,
       aspectRatio: thumb.aspect_ratio,
       images: thumb.num_of_images,
-      error: thumb.error,
+      prompt: promptPreview(thumb.user_prompt),
       flagged: thumb._count.PromptFlag > 0,
       createdAt: thumb.createdAt,
       latencyMs: thumb.completed_at
@@ -491,7 +543,7 @@ export const resetFlags = async ({
 
 export const parseGenerationParams = (params: URLSearchParams) => ({
   q: query(params),
-  status: pick(params.get('status'), Object.values(GEN_STATUS)),
+  status: pick(params.get('status'), OUTCOMES),
   workflow: pick(params.get('workflow'), Object.values(MODEL)),
   tier: pick(params.get('tier'), Object.values(TIER)),
   flagged: params.get('flagged') === 'true',
@@ -508,7 +560,7 @@ export const listGenerations = async ({
   page,
 }: ReturnType<typeof parseGenerationParams>) => {
   const where: Prisma.ThumbnailWhereInput = {
-    ...(status && { status }),
+    ...(status && { AND: outcomeWhere(status) }),
     ...(workflow && { model_used: workflow }),
     ...(tier && { model_tier: tier }),
     ...(flagged && { PromptFlag: { some: {} } }),
@@ -549,28 +601,22 @@ export const listGenerations = async ({
       },
     }),
     db.thumbnail.count({ where }),
-    db.thumbnail.groupBy({
-      by: ['status'],
-      where,
-      _count: { _all: true },
-    }),
+    countOutcomes(where),
   ]);
 
   return {
     generations: rows.map((row) => ({
       id: row.id,
       requestId: row.request_id,
-      status: row.status,
+      ...outcomeOf(row),
       workflow: row.model_used,
       tier: row.model_tier,
       endpoint: row.model_endpoint,
       aspectRatio: row.aspect_ratio,
       images: row.num_of_images,
       thumbnail: row.image_url[0] ?? null,
-      // A preview; the full text is in the generation's detail.
-      prompt: row.user_prompt.slice(0, 240),
+      prompt: promptPreview(row.user_prompt),
       seed: row.seed,
-      error: row.error,
       user: row.user,
       createdAt: row.createdAt,
       latencyMs: row.completed_at
@@ -588,9 +634,7 @@ export const listGenerations = async ({
     total,
     page,
     pageSize: ADMIN_PAGE_SIZE,
-    byStatus: Object.fromEntries(
-      byStatus.map((s) => [s.status, s._count._all]),
-    ) as Partial<Record<GEN_STATUS, number>>,
+    byStatus,
   };
 };
 
@@ -637,7 +681,7 @@ export const getGenerationDetail = async (id: string) => {
   return {
     id: rest.id,
     requestId: rest.request_id,
-    status: rest.status,
+    ...outcomeOf(rest),
     workflow: rest.model_used,
     tier: rest.model_tier,
     endpoint: rest.model_endpoint,
@@ -646,7 +690,6 @@ export const getGenerationDetail = async (id: string) => {
     images: rest.num_of_images,
     imageUrls: rest.image_url,
     seed: rest.seed,
-    error: rest.error,
     user: rest.user,
     createdAt: rest.createdAt,
     updatedAt: rest.updatedAt,

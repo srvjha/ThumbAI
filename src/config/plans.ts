@@ -5,8 +5,12 @@
  * Price and credits must never come from the request body: a client that can
  * name its own amount can buy 20 credits for one cent.
  */
+/** What quality an account's images are made at; see LEVEL_QUALITY. */
+export type PlanLevel = 'free' | 'standard' | 'premium';
+
 export interface Plan {
   id: string;
+  level: PlanLevel;
   name: string;
   /** Credits granted once payment is confirmed. */
   credits: number;
@@ -20,28 +24,30 @@ export interface Plan {
 export const PLANS: Record<string, Plan> = {
   'creator-pro': {
     id: 'creator-pro',
+    level: 'standard',
     name: 'Creator Pro',
     credits: 25,
     priceCents: 799,
     tagline: 'For a steady upload schedule.',
     features: [
+      'Sharp 2K images from Nano Banana 3',
       'Put your own face in, with your likeness kept',
-      'Headlines spelled exactly as you type them',
-      'Edit by chatting; every version is kept',
-      'Export for YouTube, Shorts, HD and blog cards',
+      'Edit by chatting, also in 2K; every version is kept',
+      '1-credit drafts for trying ideas',
     ],
   },
   'business-elite': {
     id: 'business-elite',
+    level: 'premium',
     name: 'Business Elite',
     credits: 60,
     priceCents: 1499,
     tagline: 'For teams and channels shipping daily.',
     features: [
       'Everything in Creator Pro',
+      'Our most detailed mode, for busy designs, faces and text',
+      '4K images at no extra credits',
       'Lowest price per credit',
-      'Blog covers designed from any article URL',
-      'One balance for every channel you run',
     ],
   },
 };
@@ -52,15 +58,17 @@ export const PLANS: Record<string, Plan> = {
  */
 export const FREE_PLAN: Plan = {
   id: 'free',
+  level: 'free',
   name: 'Free',
-  credits: 3,
+  // One thumbnail: FREE_THUMBNAIL_CREDITS is the price at this level.
+  credits: 1,
   priceCents: 0,
-  tagline: 'Enough to judge the output yourself.',
+  tagline: 'One thumbnail, to judge the output yourself.',
   features: [
-    'No card required',
-    'Thumbnails from a prompt, your photos or a blog URL',
-    'YouTube (16:9) and Shorts (9:16) sizes',
-    'Full-resolution downloads',
+    'One thumbnail, no card required',
+    'Made with Nano Banana 3 in 1K, enough for YouTube',
+    'From a prompt, your photo or a blog URL',
+    'YouTube (16:9) or Shorts (9:16)',
   ],
 };
 
@@ -72,6 +80,27 @@ export const PLAN_CURRENCY = 'USD';
  * payments made on the same Dodo business by anything else.
  */
 export const PAYMENT_APP_TAG = { app: 'thumbai' } as const;
+
+const LEVELS: PlanLevel[] = ['free', 'standard', 'premium'];
+
+/**
+ * The level of the best pack the user has paid for and not had refunded.
+ * Packs are one-time, so buying a smaller one later takes nothing away.
+ * A paid order for a plan no longer sold counts as standard.
+ */
+export const levelOf = (paidProductIds: string[]): PlanLevel =>
+  paidProductIds
+    .map((id) => PLANS[id]?.level ?? 'standard')
+    .reduce<PlanLevel>(
+      (best, level) =>
+        LEVELS.indexOf(level) > LEVELS.indexOf(best) ? level : best,
+      'free',
+    );
+
+/** The plan name shown for a level, e.g. "Creator Pro". */
+export const levelName = (level: PlanLevel): string =>
+  [FREE_PLAN, ...Object.values(PLANS)].find((p) => p.level === level)?.name ??
+  level;
 
 export const getPlan = (planId: unknown): Plan | null => {
   if (typeof planId !== 'string') return null;
@@ -105,6 +134,7 @@ export const formatCredits = (credits: number): string =>
   `${credits} ${credits === 1 ? 'credit' : 'credits'}`;
 
 export const CREDIT_COSTS = [
+  { label: 'Free thumbnail', credits: 1 },
   { label: 'Draft thumbnail', credits: 1 },
   { label: 'Quality thumbnail', credits: 3 },
   { label: 'Thumbnail from your photo', credits: 3 },

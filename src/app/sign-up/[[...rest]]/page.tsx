@@ -4,14 +4,14 @@ import { AuthShell, authAppearance } from '@/components/auth/AuthShell';
 
 export const metadata: Metadata = {
   title: 'Create an account',
-  description: 'Create a ThumbAI account and get 3 free credits to start with.',
+  description: 'Create a ThumbAI account and make your first thumbnail free.',
 };
 
 export default function SignUpPage() {
   return (
     <AuthShell
       heading='Create your account'
-      subheading='Three free credits to start, enough for three draft thumbnails. No card needed.'
+      subheading='Your first thumbnail is free. No card needed.'
     >
       <SignUp
         appearance={authAppearance}

@@ -1,5 +1,6 @@
 'use client';
 
+import { levelName } from '@/config/plans';
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import {
@@ -45,6 +46,7 @@ import {
   GenStatus,
   KpiCard,
   Pill,
+  PromptCell,
   SeverityBadge,
   TableEmpty,
 } from './ui';
@@ -93,7 +95,7 @@ const Header = ({ user }: { user: AdminUserDetail }) => {
             </h1>
             <div className='mt-1 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground'>
               {user.name && <span className='truncate'>{user.email}</span>}
-              <Pill>{user.plan === 'PAID' ? 'Paid' : 'Free'}</Pill>
+              <Pill>{levelName(user.level)}</Pill>
               {isAdmin && <Pill>Admin</Pill>}
               {user.suspendedAt && (
                 <Pill className='border-destructive/30 bg-destructive/10 text-destructive'>
@@ -169,6 +171,12 @@ export const UserDetailView = ({ id }: { id: string }) => {
   }
 
   const finished = user.stats.completed + user.stats.failed;
+  const outcomes = [
+    `${fmt(user.stats.completed)} done`,
+    user.stats.failed && `${fmt(user.stats.failed)} failed`,
+    user.stats.cancelled && `${fmt(user.stats.cancelled)} cancelled`,
+    user.stats.open && `${fmt(user.stats.open)} running`,
+  ].filter(Boolean);
 
   return (
     <>
@@ -185,7 +193,7 @@ export const UserDetailView = ({ id }: { id: string }) => {
           label='Generations'
           icon={Activity}
           value={fmt(user.thumbnailCount)}
-          hint={`${fmt(user.stats.completed)} done · ${fmt(user.stats.failed)} failed${user.stats.open ? ` · ${user.stats.open} running` : ''}`}
+          hint={outcomes.join(' · ')}
         />
         <KpiCard
           label='Success rate'
@@ -266,6 +274,7 @@ export const UserDetailView = ({ id }: { id: string }) => {
                   <TableRow className='hover:bg-transparent'>
                     <TableHead className='pl-4'>Result</TableHead>
                     <TableHead>When</TableHead>
+                    <TableHead>Prompt</TableHead>
                     <TableHead>Workflow</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className='text-right'>Took</TableHead>
@@ -300,6 +309,7 @@ export const UserDetailView = ({ id }: { id: string }) => {
                       <TableCell className='text-xs whitespace-nowrap text-muted-foreground'>
                         {dateTime(t.createdAt)}
                       </TableCell>
+                      <PromptCell prompt={t.prompt} />
                       <TableCell className='text-sm whitespace-nowrap'>
                         {WORKFLOWS[t.workflow ?? 'UNKNOWN']}
                         <span className='ml-1.5 text-xs text-muted-foreground'>

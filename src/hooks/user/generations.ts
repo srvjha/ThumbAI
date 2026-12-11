@@ -111,6 +111,7 @@ export const waitForGeneration = async (
 
     if (detail.status === 'COMPLETED') return detail.image_url;
     if (detail.status === 'FAILED') throw new Error('Generation failed');
+    if (detail.status === 'CANCELLED') throw new Error('Generation cancelled');
 
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }

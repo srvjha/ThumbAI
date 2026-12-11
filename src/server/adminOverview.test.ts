@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'crypto';
+import type { GEN_STATUS } from '@prisma/client';
 import { db } from '@/db';
 import { dayList, getOverview } from '@/server/adminOverview';
+import { CANCELLED_REASON } from '@/server/generations/results';
 import { createGeneration, createUser, resetDb } from '../../test/factories';
 
 beforeEach(resetDb);
@@ -88,5 +90,50 @@ describe('getOverview', () => {
     expect(
       overview.creditBuckets.find((b) => b.bucket === '21–100')?.users,
     ).toBe(1);
+  });
+
+  it('keeps cancels out of the failures and the success rate', async () => {
+    const user = await createUser();
+    const settle = async (data: { status: GEN_STATUS; error?: string }) =>
+      db.thumbnail.update({
+        where: { id: (await createGeneration(user.id)).id },
+        data: { ...data, model_used: 'TEXT_TO_IMAGE', model_tier: 'DRAFT' },
+      });
+    await settle({ status: 'COMPLETED' });
+    await settle({ status: 'FAILED', error: CANCELLED_REASON });
+    await settle({ status: 'FAILED', error: CANCELLED_REASON });
+
+    const clean = await getOverview(7);
+    expect(clean.kpis).toMatchObject({
+      generations: { current: 3 },
+      successRate: 1,
+      failed: { current: 0 },
+      cancelled: { current: 2 },
+    });
+
+    // A failure with no recorded error is still a failure.
+    await settle({ status: 'FAILED' });
+
+    const { kpis, series, workflows } = await getOverview(7);
+    expect(kpis).toMatchObject({
+      generations: { current: 4 },
+      successRate: 0.5,
+      failed: { current: 1 },
+      cancelled: { current: 2 },
+    });
+    expect(series.at(-1)).toMatchObject({
+      completed: 1,
+      failed: 1,
+      cancelled: 2,
+    });
+    expect(workflows).toEqual([
+      {
+        workflow: 'TEXT_TO_IMAGE',
+        tier: 'DRAFT',
+        total: 4,
+        failed: 1,
+        cancelled: 2,
+      },
+    ]);
   });
 });

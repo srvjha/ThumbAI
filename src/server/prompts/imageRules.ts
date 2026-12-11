@@ -60,63 +60,148 @@ export const faceClause = (
   return `Use ${who} as the presenter. Keep their face exactly as it is in the photo: ${features}, as well as their natural facial expression, remain completely unchanged, so they are unmistakably the same real person. Do not beautify, restyle or re-pose their face. Light them to match the scene, and blend them in naturally rather than as a pasted cut-out.`;
 };
 
+/** One piece of text on the image. Its look cannot outlive its words. */
+export interface Lettering {
+  text: string;
+  /** Font, colour and placement, or null for the default look. */
+  style: string | null;
+}
+
+export interface ImageText {
+  headline: Lettering | null;
+  /** A smaller second line ("FROM FIRST PRINCIPLES"). */
+  tagline?: Lettering | null;
+  /** Anything else the user asked to see written, such as a badge. */
+  others?: Lettering[];
+}
+
+/** What a writer may call the tag line, as a regex source. */
+const TAGLINE = 'tag[ -]?line|sub-?title|sub-?heading';
+
+/** Splits after commas and stops, so one clause can go without the rest. */
+const clauses = (passage: string) => passage.split(/(?<=[,;.!?])\s+/);
+
 /**
- * The lettering, quoted exactly. A thumbnail carries at most two text
- * elements: the headline and an optional smaller tag line beneath it
- * ("DESIGN NETFLIX" over "FROM FIRST PRINCIPLES").
+ * The style without clauses about words that are not in this text: told
+ * about a tag line or an accent word it was never given, the image model
+ * invents one.
  */
+const ownStyle = ({ text, style }: Lettering, isHeadline = false) => {
+  const kept = clauses(style?.trim() ?? '').filter((clause) => {
+    if (isHeadline && new RegExp(TAGLINE, 'i').test(clause)) return false;
+    const quoted = clause.matchAll(
+      /(?<![\p{L}\p{N}])["'“‘](.+?)["'”’](?![\p{L}\p{N}])/gu,
+    );
+    return [...quoted].every(([, words]) =>
+      text.toLowerCase().includes(words.toLowerCase()),
+    );
+  });
+  return kept.join(' ').replace(/[\s,;.]+$/, '') || null;
+};
+
+/**
+ * The scene without mentions of lettering the image does not have. A video
+ * about subtitles or headlines names them in the scene's opening clause;
+ * there they are the subject and stay.
+ */
+const withoutMention = (scene: string, name: string): string => {
+  const named = new RegExp(`\\b(?:${name})\\b`, 'i');
+  const topic = new RegExp(`\\b(?:${name})s?\\b`, 'i');
+  if (!named.test(scene) || topic.test(clauses(scene)[0])) return scene;
+
+  const mention = `(?:(?:the|a|an|any|its|smaller|small|bold|potential)\\s+)*(?:${name})\\b`;
+  return (
+    scene
+      // "Space for the headline and tag line" keeps its headline, and "the
+      // left is open for the headline" keeps its empty left.
+      .replace(
+        new RegExp(
+          `(?<=headline)\\s+(?:and|with|plus)\\s+${mention}(?:\\s+(?:directly\\s+)?(?:beneath|below|under)(?:\\s+it)?)?`,
+          'gi',
+        ),
+        '',
+      )
+      .replace(new RegExp(`\\s+for\\s+${mention}(?=\\s*[.,;])`, 'gi'), '')
+      .split(/(?<=[.!?])\s+/)
+      .map((sentence) => {
+        const [main, ...more] = clauses(sentence);
+        // Without its main clause the rest of a sentence is a fragment.
+        if (named.test(main)) return '';
+        return [main, ...more.filter((c) => !named.test(c))]
+          .join(' ')
+          .replace(/[,;]$/, '.');
+      })
+      .filter(Boolean)
+      .join(' ')
+  );
+};
+
+/** The lettering, quoted exactly and once, each piece with its own look. */
 export const textClause = (
   family: ModelFamily,
-  headline: string | null,
-  style: string | null,
-  tagline: string | null = null,
+  { headline, tagline, others = [] }: ImageText,
 ): string => {
-  if (!headline) {
-    return family === 'openai'
-      ? 'Text: none. No words, letters or numbers anywhere in the image.'
-      : 'The image is purely visual, free of any words, letters or numbers.';
-  }
-  const look =
-    style?.trim() ||
-    'a heavy, bold sans-serif with a thick dark outline, large and high-contrast';
+  const pieces = [
+    headline && {
+      name: `headline "${headline.text}"`,
+      look:
+        ownStyle(headline, true) ??
+        'a heavy, bold sans-serif with a thick dark outline, large and high-contrast',
+    },
+    tagline && {
+      name: `smaller tag line "${tagline.text}"`,
+      look:
+        ownStyle(tagline) ??
+        'a lighter matching style directly beneath the headline',
+    },
+    ...others.map((other) => ({
+      name: `text "${other.text}"`,
+      look: ownStyle(other) ?? 'a matching style, large enough to read',
+    })),
+  ].filter((piece) => piece !== null && piece !== undefined);
+
   if (family === 'openai') {
-    return tagline
-      ? `Text (EXACT, verbatim, each appears once): headline "${headline}" set in ${look}; beneath it a smaller tag line "${tagline}". No other text, and no labels on icons or diagrams.`
-      : `Text (EXACT, verbatim, appears once): "${headline}" set in ${look}. No other text, and no labels on icons or diagrams.`;
+    if (pieces.length === 0) {
+      return 'Text: none. No words, letters or numbers anywhere in the image.';
+    }
+    return `Text (EXACT, verbatim, ${pieces.length > 1 ? 'each ' : ''}appears once): ${pieces.map((p) => `${p.name} set in ${p.look}`).join('; ')}. No other text, and no labels on icons or diagrams.`;
   }
-  return tagline
-    ? `The only lettering in the image is the headline "${headline}", set in ${look}, with a smaller tag line "${tagline}" directly beneath it. Both are spelled exactly as written and each appears once; icons and diagram shapes carry no labels.`
-    : `The only lettering in the image is the headline "${headline}", spelled exactly as written and appearing once, set in ${look}; icons and diagram shapes carry no labels.`;
+  if (pieces.length === 0) {
+    return 'The image is purely visual, free of any words, letters or numbers.';
+  }
+  if (pieces.length === 1) {
+    return `The only lettering in the image is the ${pieces[0].name}, spelled exactly as written and appearing once, set in ${pieces[0].look}; icons and diagram shapes carry no labels.`;
+  }
+  return `The only lettering in the image is the ${pieces.map((p) => `${p.name}, set in ${p.look}`).join('; the ')}. Each is spelled exactly as written and appears once; icons and diagram shapes carry no labels.`;
 };
 
 /** Puts the writer's scene and the fixed clauses together for one family. */
 export const assembleImagePrompt = ({
   family,
-  scene,
-  headline,
-  headlineStyle,
-  tagline = null,
+  scene: written,
+  text,
   face,
 }: {
   family: ModelFamily;
   scene: string;
-  headline: string | null;
-  headlineStyle: string | null;
-  tagline?: string | null;
+  text: ImageText;
   face: string | null;
 }): string => {
-  const text = textClause(family, headline, headlineStyle, tagline);
+  let scene = written.trim();
+  if (!text.tagline) scene = withoutMention(scene, TAGLINE);
+  if (!text.headline) scene = withoutMention(scene, 'headline');
+  const lettering = textClause(family, text);
   if (family === 'openai') {
     return [
       OPENAI_RULES,
-      `Image: ${scene.trim()}`,
+      `Image: ${scene}`,
       face && `Person: ${face}`,
-      text,
+      lettering,
     ]
       .filter(Boolean)
       .join('\n\n');
   }
-  return [scene.trim(), face, text].filter(Boolean).join('\n\n');
+  return [scene, face, lettering].filter(Boolean).join('\n\n');
 };
 
 /** Everything an edit keeps unless the requested change needs it. */

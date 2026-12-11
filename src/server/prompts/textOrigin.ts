@@ -101,13 +101,58 @@ export const inventedWords = (text: string, request: string): string[] => {
   return tokens(text).filter((w) => !fromRequest(w, words));
 };
 
+/** Quote pairs people type around on-image text, straight and curly. */
+const QUOTED = [
+  /["“”„«]([^"“”„«»]+)["“”»]/,
+  // An apostrophe ("the text's", 'DON'T STOP') is not a quote.
+  /(?<!\p{L})['‘]([^\n]+?)['’](?![\p{L}\p{N}])/u,
+]
+  .map((r) => r.source)
+  .join('|');
+
+/** Words that, right before a quote, say the quote is drawn on the image. */
+const CUE =
+  '(?:text|lettering|headline|heading|caption|sub-?title|sub-?heading|tag-?line|write|says|saying|reads|reading|texto|subt[ií]tulo|titular|yazı)';
+
+const DICTATED = new RegExp(
+  `(?<![\\p{L}\\p{N}])${CUE}(?: on (?:the|my) (?:thumbnail|image|cover))?\\s*[:=]?\\s*(?:${QUOTED})`,
+  'giu',
+);
+
 /**
- * Text the user said goes on the image: 'Text on the thumbnail: "X"',
- * 'with the text "X"', 'write "X"', 'headline: "X"'. A quoted title is not.
+ * Every piece of text the user said goes on the image, in their spelling:
+ * 'Text on the thumbnail: "X"', 'write "X"', 'smaller text "X"'. A quoted
+ * title is not. It covers the common phrasings only; the prompt writer lists
+ * the rest, in any language.
  */
-export const explicitText = (request: string): string | null => {
-  const m = request.match(
-    /(?:text(?: on (?:the|my) (?:thumbnail|image|cover))?|headline|write|yazı)\s*[:=]?\s*["“«]([^"”»]+)["”»]/i,
-  );
-  return m?.[1]?.trim() ?? null;
+export const explicitTexts = (request: string): string[] => {
+  const found = [...request.matchAll(DICTATED)]
+    .map((m) => (m[1] ?? m[2]).trim())
+    .filter(Boolean);
+  return found.filter((t, i) => found.findIndex((o) => sameText(o, t)) === i);
 };
+
+/**
+ * What the composer's "Text on the thumbnail" field holds (composePrompt
+ * writes the line), which is certain to be the headline. Null when the text
+ * has quotes of its own, as where it ends is then a guess.
+ */
+export const fieldText = (request: string): string | null =>
+  request.match(/^Text on the thumbnail: "([^"]+)"\s*$/m)?.[1].trim() || null;
+
+const normalise = (text: string) =>
+  text
+    .normalize('NFKC')
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”„«»]/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+/** The same words and punctuation, whatever the letter case. */
+export const sameText = (a: string, b: string): boolean =>
+  normalise(a) === normalise(b);
+
+/** True when the user wrote this text, word for word, in the request. */
+export const isVerbatim = (text: string, request: string): boolean =>
+  normalise(text) !== '' && normalise(request).includes(normalise(text));

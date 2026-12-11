@@ -27,14 +27,13 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { levelName, type PlanLevel } from '@/config/plans';
 
 const THEMES = [
   { value: 'light', label: 'Light', icon: Sun },
   { value: 'dark', label: 'Dark', icon: Moon },
   { value: 'system', label: 'System', icon: Monitor },
 ] as const;
-
-const PLAN_LABELS: Record<string, string> = { FREE: 'Free', PAID: 'Paid' };
 
 const initials = (name: string) =>
   name
@@ -48,7 +47,13 @@ const initials = (name: string) =>
  * The account row at the foot of the sidebar: avatar, name and handle, with
  * a menu for the theme, the profile and signing out.
  */
-export const NavUser = ({ email, plan }: { email?: string; plan?: string }) => {
+export const NavUser = ({
+  email,
+  level,
+}: {
+  email?: string;
+  level?: PlanLevel;
+}) => {
   const { user } = useUser();
   const { signOut } = useClerk();
   const { theme, setTheme } = useTheme();
@@ -57,7 +62,7 @@ export const NavUser = ({ email, plan }: { email?: string; plan?: string }) => {
   const address = user?.primaryEmailAddress?.emailAddress ?? email ?? '';
   const name = user?.fullName || user?.username || address.split('@')[0];
   const handle = user?.username ? `@${user.username}` : address;
-  const planLabel = plan ? (PLAN_LABELS[plan] ?? plan) : null;
+  const planLabel = level ? levelName(level) : null;
 
   return (
     <SidebarMenu>

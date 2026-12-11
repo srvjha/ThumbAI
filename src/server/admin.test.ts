@@ -1,15 +1,19 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Prisma } from '@prisma/client';
 import { db } from '@/db';
 import {
   ADMIN_PAGE_SIZE,
   adjustCredits,
   getGenerationDetail,
   getUserDetail,
+  listGenerations,
   listUsers,
+  parseGenerationParams,
   parseUserListParams,
   resetFlags,
   setSuspended,
 } from '@/server/admin';
+import { CANCELLED_REASON } from '@/server/generations/results';
 import {
   createGeneration,
   createUser,
@@ -91,7 +95,110 @@ describe('listUsers', () => {
   });
 });
 
+/** One generation per way a generation can end, keyed by that outcome. */
+const createOutcomes = async (userId: string) => {
+  const make = async (data: Prisma.ThumbnailUpdateInput) =>
+    (
+      await db.thumbnail.update({
+        where: { id: (await createGeneration(userId)).id },
+        data,
+      })
+    ).id;
+  return {
+    done: await make({ status: 'COMPLETED' }),
+    cancelled: await make({ status: 'FAILED', error: CANCELLED_REASON }),
+    failed: await make({ status: 'FAILED', error: 'Provider error' }),
+    failedSilently: await make({ status: 'FAILED', error: null }),
+    open: await make({ status: 'PENDING' }),
+  };
+};
+
+describe('listGenerations', () => {
+  const generations = (query = '') =>
+    listGenerations(parseGenerationParams(new URLSearchParams(query)));
+  const ids = async (query: string) =>
+    (await generations(query)).generations.map((g) => g.id).sort();
+
+  it('counts cancels apart from failures, with or without an error', async () => {
+    await createOutcomes((await createUser()).id);
+
+    const all = await generations();
+
+    expect(all.total).toBe(5);
+    expect(all.byStatus).toEqual({
+      COMPLETED: 1,
+      FAILED: 2,
+      CANCELLED: 1,
+      PENDING: 1,
+      IN_PROGRESS: 0,
+    });
+  });
+
+  it('filters by cancelled and failed, also alongside a search', async () => {
+    const user = await createUser();
+    const made = await createOutcomes(user.id);
+    await createOutcomes((await createUser()).id);
+    const failed = [made.failed, made.failedSilently].sort();
+
+    expect(await ids(`status=CANCELLED&q=${user.id}`)).toEqual([
+      made.cancelled,
+    ]);
+    expect(await ids(`status=FAILED&q=${user.id}`)).toEqual(failed);
+    expect((await generations('status=CANCELLED')).total).toBe(2);
+    expect((await generations('status=FAILED')).byStatus).toMatchObject({
+      FAILED: 4,
+      CANCELLED: 0,
+    });
+  });
+
+  it('reports a cancel as its own status, without an error', async () => {
+    const made = await createOutcomes((await createUser()).id);
+
+    const [cancelled] = (await generations('status=CANCELLED')).generations;
+
+    expect(cancelled).toMatchObject({ status: 'CANCELLED', error: null });
+    expect(await getGenerationDetail(made.cancelled)).toMatchObject({
+      status: 'CANCELLED',
+      error: null,
+    });
+    expect(await getGenerationDetail(made.failed)).toMatchObject({
+      status: 'FAILED',
+      error: 'Provider error',
+    });
+  });
+});
+
 describe('getUserDetail', () => {
+  it('counts cancels apart from failures', async () => {
+    const user = await createUser();
+    const made = await createOutcomes(user.id);
+
+    const detail = await getUserDetail(user.id);
+
+    expect(detail.stats).toMatchObject({
+      completed: 1,
+      failed: 2,
+      cancelled: 1,
+      open: 1,
+    });
+    expect(
+      detail.thumbnails.find((t) => t.id === made.cancelled),
+    ).toMatchObject({ status: 'CANCELLED', error: null });
+  });
+
+  it('previews what the user typed for each generation', async () => {
+    const user = await createUser();
+    const gen = await createGeneration(user.id);
+    await db.thumbnail.update({
+      where: { id: gen.id },
+      data: { user_prompt: ` ${'a'.repeat(300)}` },
+    });
+
+    const detail = await getUserDetail(user.id);
+
+    expect(detail.thumbnails[0].prompt).toBe('a'.repeat(240));
+  });
+
   it('includes the credit history', async () => {
     const user = await createUser({ credits: 4 });
 

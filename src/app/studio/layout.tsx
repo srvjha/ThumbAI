@@ -8,7 +8,7 @@ export default async function StudioLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const sidebar = await getSidebarDefaults(false);
+  const sidebar = await getSidebarDefaults();
   return (
     <AppShell {...sidebar} fullBleed>
       {children}

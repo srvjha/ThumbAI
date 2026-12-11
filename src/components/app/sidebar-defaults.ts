@@ -6,15 +6,12 @@ import {
   parseSidebarWidth,
 } from './sidebar-config';
 
-/**
- * Initial sidebar state for a layout. The route picks the fallback
- * (studio starts collapsed); the user's saved cookie always wins.
- */
-export const getSidebarDefaults = async (fallbackOpen: boolean) => {
+/** Initial sidebar state: open, unless the user has closed it themselves. */
+export const getSidebarDefaults = async () => {
   const jar = await cookies();
   const saved = jar.get(SIDEBAR_STATE_COOKIE)?.value;
   return {
-    defaultOpen: saved === undefined ? fallbackOpen : saved === 'true',
+    defaultOpen: saved !== 'false',
     defaultWidth: parseSidebarWidth(jar.get(SIDEBAR_WIDTH_COOKIE)?.value),
   };
 };
