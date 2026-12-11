@@ -77,6 +77,8 @@ describe('createVideoBrief', () => {
     expect(subscribe.mock.calls[0][1].input.video_urls).toEqual([
       'https://www.youtube.com/watch?v=ew-ME0eQoDU',
     ]);
+    // Gemini refuses the request when thinking is off.
+    expect(subscribe.mock.calls[0][1].input.reasoning).toBe(true);
     expect(sentToWriter()).toContain('keep it dark');
     expect(await creditsOf(user.id)).toBe(1);
   });

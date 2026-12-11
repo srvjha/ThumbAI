@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { User } from '@prisma/client';
 import { PROMPT_MODEL, VIDEO_MODEL } from '@/config/models';
 import { ApiError } from '@/server/errors';
+import { describeError } from '@/server/generations/events';
 import { assertCanAfford } from '@/server/generations/input';
 import { guardRequest } from '@/server/moderation';
 import { planLevelOf } from '@/server/planLevel';
@@ -47,7 +48,10 @@ const watch = async (id: string): Promise<string | null> => {
         video_urls: [watchUrl(id)],
         prompt: WATCH_PROMPT,
         temperature: 0.2,
-        max_tokens: 1500,
+        // This model refuses requests with thinking off (fal's default), and
+        // its thinking counts towards the limit.
+        reasoning: true,
+        max_tokens: 6000,
       },
       abortSignal: AbortSignal.timeout(WATCH_TIMEOUT_MS),
     });
@@ -55,7 +59,7 @@ const watch = async (id: string): Promise<string | null> => {
     // Anything this short is a refusal, not notes on a video.
     return notes.length < 80 || /^UNAVAILABLE/i.test(notes) ? null : notes;
   } catch (err) {
-    console.error('[videoBrief] watching failed', id, err);
+    console.error('[videoBrief] watching failed', id, describeError(err));
     return null;
   }
 };
