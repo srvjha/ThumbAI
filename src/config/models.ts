@@ -317,6 +317,13 @@ export const PROMPT_MODEL =
   process.env.PROMPT_MODEL ?? process.env.OPENAI_PROMPT_MODEL ?? 'gpt-4.1';
 
 /**
+ * Watches a YouTube video and takes notes. It must be a Gemini model: those
+ * accept YouTube links. Runs on Fal at about $0.02 per 10 minutes of video.
+ */
+export const VIDEO_MODEL =
+  process.env.VIDEO_MODEL ?? 'google/gemini-3.5-flash-lite';
+
+/**
  * Picks the design archetype from a one-line-per-archetype catalogue: a
  * classification, so a small fast model is enough.
  */

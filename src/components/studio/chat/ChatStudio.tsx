@@ -41,6 +41,7 @@ import { STARTER_COOKIE, starterPrompt } from '@/config/starters';
 import { ChatComposer, type ChatComposerHandle } from './ChatComposer';
 import { ImageTurn } from './ImageTurn';
 import { QuestionCard } from './QuestionCard';
+import { VideoCard } from './VideoCard';
 import { useStudioChat } from './useStudioChat';
 import type { Turn } from './types';
 import { cn } from '@/lib/utils';
@@ -60,7 +61,7 @@ const MODE_ICONS: Record<StudioMode, typeof Type> = {
 const INTRO: Record<StudioMode, { title: string; hint: string }> = {
   text: {
     title: 'What’s your video about?',
-    hint: 'Describe it like you would to a designer. Follow-ups edit the result.',
+    hint: 'Describe it, or paste its YouTube link and get three ideas to pick from.',
   },
   image: {
     title: 'What should we make from your image?',
@@ -238,6 +239,7 @@ export const ChatStudio = ({ mode }: { mode: StudioMode }) => {
   const promptBefore = (index: number) => {
     for (let i = index; i >= 0; i -= 1) {
       const turn = chat.turns[i];
+      if (turn.role === 'video' && turn.brief?.title) return turn.brief.title;
       if (turn.role === 'user' && turn.text) return turn.text;
     }
     return '';
@@ -355,6 +357,16 @@ export const ChatStudio = ({ mode }: { mode: StudioMode }) => {
                   >
                     {turn.role === 'user' ? (
                       <UserBubble turn={turn} />
+                    ) : turn.role === 'video' ? (
+                      <VideoCard
+                        turn={turn}
+                        level={chat.level}
+                        onChoose={(idea, photos) =>
+                          chat.chooseIdea(turn.id, idea, photos)
+                        }
+                        onScript={(script) => chat.sendScript(turn.id, script)}
+                        onDismiss={() => chat.dismissVideo(turn.id)}
+                      />
                     ) : turn.role === 'questions' ? (
                       <QuestionCard
                         kind={questionKind}

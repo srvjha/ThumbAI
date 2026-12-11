@@ -21,10 +21,19 @@ export const logGenerationEvent = async (
   }
 };
 
+/** Fal's errors say only "Unprocessable Entity"; the reason is in the body. */
+const falReason = (err: Error): string => {
+  const detail = (err as { body?: { detail?: unknown } }).body?.detail;
+  if (typeof detail === 'string') return `: ${detail}`;
+  if (!Array.isArray(detail)) return '';
+  const reasons = detail.map((d) => d?.msg).filter(Boolean);
+  return reasons.length > 0 ? `: ${reasons.join('; ')}` : '';
+};
+
 /** An error as a short string fit for the log. */
 export const describeError = (err: unknown) =>
   (err instanceof Error
-    ? err.message
+    ? err.message + falReason(err)
     : typeof err === 'string'
       ? err
       : JSON.stringify(err ?? 'unknown')

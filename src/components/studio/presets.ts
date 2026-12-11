@@ -1,3 +1,5 @@
+import type { VideoBrief, VideoIdea } from '@/types/video';
+
 /**
  * Style presets. Each is a look, described in words the prompt agent can act
  * on, with a sample from public/samples that shows it.
@@ -82,3 +84,31 @@ export const composePrompt = (
   if (preset) parts.push(`Style: ${preset.phrase}.`);
   return parts.length === 1 ? prompt : parts.join('\n');
 };
+
+/**
+ * A picked video idea as a prompt. The hook goes on its own line because that
+ * line is drawn word for word; text typed in the settings replaces it.
+ */
+export const composeVideoPrompt = ({
+  brief,
+  idea,
+  note,
+  withFace,
+  ownText,
+}: {
+  brief: Pick<VideoBrief, 'title' | 'summary'>;
+  idea: VideoIdea;
+  note: string;
+  withFace: boolean;
+  ownText: boolean;
+}) =>
+  [
+    brief.title && `YouTube video: ${brief.title}`,
+    `About: ${brief.summary}`,
+    `Thumbnail idea: ${idea.concept}`,
+    note && `Also: ${note}`,
+    withFace && 'Show me, the person in the attached photo, as the presenter.',
+    !ownText && `Text on the thumbnail: "${idea.hook}"`,
+  ]
+    .filter(Boolean)
+    .join('\n');

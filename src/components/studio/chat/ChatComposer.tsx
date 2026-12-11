@@ -54,7 +54,7 @@ import { costOf, sendBlocker, type StudioChat } from './useStudioChat';
 import type { Attachment, ChatSettings } from './types';
 
 const PLACEHOLDERS: Record<StudioMode, string> = {
-  text: 'Describe your video…',
+  text: 'Describe your video, or paste its YouTube link…',
   image: 'Attach a photo, then say what to make of it…',
   blog: 'Paste a blog post URL…',
 };

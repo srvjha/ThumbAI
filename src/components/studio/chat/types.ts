@@ -1,3 +1,4 @@
+import type { VideoBrief } from '@/types/video';
 import type { ImageData } from '@/components/shared/imageUtils';
 import type { AspectRatio, ModelTier, OutputFormat } from '@/config/models';
 
@@ -43,7 +44,24 @@ export type GenerationPhase =
   | 'failed'
   | 'cancelled';
 
+/** A YouTube link being turned into a request. */
+export interface VideoTurn {
+  id: string;
+  role: 'video';
+  /** 'choosing' also covers a video that needs the user's script. */
+  state: 'reading' | 'choosing' | 'done' | 'dismissed';
+  url: string;
+  /** What the user typed next to the link. */
+  note: string;
+  attachments: Attachment[];
+  settings: ChatSettings;
+  brief?: VideoBrief;
+  /** The hook that was picked. */
+  picked?: string;
+}
+
 export type Turn =
+  | VideoTurn
   | {
       id: string;
       role: 'user';
