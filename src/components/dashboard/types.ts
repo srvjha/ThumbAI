@@ -9,7 +9,9 @@ export type GenerationStatus =
   | 'PENDING'
   | 'IN_PROGRESS'
   | 'COMPLETED'
-  | 'FAILED';
+  | 'FAILED'
+  /** Stopped by the user and refunded; stored as FAILED. */
+  | 'CANCELLED';
 
 export interface GenerationItem {
   id: string;
@@ -27,7 +29,7 @@ export interface GenerationDetail extends GenerationItem {
   enhanced_prompt: string;
   seed: number | null;
   content_type: string | null;
-  /** Estimated from the model's per-image price; spend isn't stored per row. */
+  /** The charge net of refunds; an estimate for pre-ledger generations. */
   estimated_credits: number;
 }
 
@@ -37,7 +39,7 @@ export interface GenerationsPage {
 }
 
 /** 'PENDING' matches both queued and in-progress rows. */
-export type StatusFilter = 'COMPLETED' | 'FAILED' | 'PENDING';
+export type StatusFilter = 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'PENDING';
 
 export interface GenerationFilters {
   workflow?: Workflow;
@@ -75,10 +77,11 @@ export interface AnalyticsData {
     images: number;
     completed: number;
     failed: number;
+    /** Stopped by the user and refunded; not a failure. */
+    cancelled: number;
     pending: number;
     /** completed / (completed + failed); null when nothing has finished. */
     successRate: number | null;
-    /** Estimate — see estimateCredits() in the analytics route. */
     creditsSpent: number;
     creditsPurchased: number;
     ordersPaid: number;

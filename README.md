@@ -27,11 +27,23 @@ Every workflow outputs YouTube (16:9, 1280×720) and Shorts (9:16, 720×1280).
 Defined in one place, `src/config/models.ts`. Swapping a model is a change there
 rather than in the route handlers.
 
-| Tier    | Endpoint                      | Cost            | Credits |
-| ------- | ----------------------------- | --------------- | ------- |
-| Draft   | `openai/gpt-image-2` (medium) | ~$0.040 / image | 1       |
-| Quality | `fal-ai/nano-banana-pro` (2K) | ~$0.150 / image | 3       |
-| Edit    | `fal-ai/nano-banana-2/edit`   | ~$0.080 / image | 2       |
+| Tier    | Endpoint                         | Cost            | Credits |
+| ------- | -------------------------------- | --------------- | ------- |
+| Draft   | `openai/gpt-image-2` (medium)    | ~$0.040 / image | 1       |
+| Quality | `google/nano-banana-3` (2K)      | ~$0.095 / image | 3       |
+| Photo   | `google/nano-banana-3/edit` (2K) | ~$0.105 / image | 3       |
+| Edit    | `google/nano-banana-3/edit` (2K) | ~$0.065 / image | 2       |
+
+What Nano Banana 3 renders at depends on the best pack the account has bought.
+The server decides it (`src/server/planLevel.ts`) from `LEVEL_QUALITY`:
+
+| Level                     | Size          | Thinking | Draft and edits |
+| ------------------------- | ------------- | -------- | --------------- |
+| Free (1 credit, 1 design) | 1K            | medium   | no              |
+| Standard (Creator Pro)    | 2K            | medium   | yes             |
+| Premium (Business Elite)  | 2K, 4K opt-in | high     | yes             |
+
+To give Creator Pro the detailed mode, change `standard.thinking` to `'high'`.
 
 Prompt authoring runs on `PROMPT_MODEL` in the same file, overridable with
 `OPENAI_PROMPT_MODEL`.

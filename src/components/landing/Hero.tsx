@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { FREE_PLAN } from '@/config/plans';
 import { CSS_ENTER, CSS_RISE } from '@/components/motion/tokens';
 import { HeroHeadline } from './HeroHeadline';
 import { HeroParallax } from './HeroParallax';
@@ -38,7 +37,7 @@ export const Hero = () => (
         <p
           className={`mt-4 text-sm text-muted-foreground ${CSS_ENTER} [--tw-animation-delay:360ms]`}
         >
-          {FREE_PLAN.credits} free credits on signup. No card.
+          Your first thumbnail is free. No card.
         </p>
       </div>
 

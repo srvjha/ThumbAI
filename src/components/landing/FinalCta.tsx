@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { FREE_PLAN } from '@/config/plans';
 import { Reveal, RevealItem } from '@/components/motion/Reveal';
 import { H2 } from './type';
 
@@ -27,7 +26,7 @@ export const FinalCta = () => (
         </Button>
       </RevealItem>
       <RevealItem as='p' className='mt-4 text-sm text-muted-foreground'>
-        {FREE_PLAN.credits} free credits on signup. No card.
+        Your first thumbnail is free. No card.
       </RevealItem>
     </Reveal>
   </section>

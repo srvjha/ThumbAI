@@ -1,25 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db';
-import {
-  EDIT_MODEL,
-  PHOTO_MODEL,
-  getTextToImageModel,
-} from '@/config/models';
+import { EDIT_MODEL, PHOTO_MODEL, getTextToImageModel } from '@/config/models';
 import { submitEdit, submitGeneration } from '@/server/generations/submit';
+import { FREE_PLAN } from '@/config/plans';
 import { EDIT_SYSTEM_PROMPT } from '@/server/prompts/imageRules';
 import {
+  createOrder,
   createUser,
   creditsOf,
   expectLedgerBalanced,
   resetDb,
 } from '../../../test/factories';
 
-const { submit, thumbnailPrompt, chatPrompt } = vi.hoisted(() => ({
+const { env, submit, thumbnailPrompt, chatPrompt } = vi.hoisted(() => ({
+  env: { NEXT_PUBLIC_FAL_WEBHOOK_URL: 'https://thumbai.test' },
   submit: vi.fn(),
   thumbnailPrompt: vi.fn(),
   chatPrompt: vi.fn(),
 }));
 
+vi.mock('@/config/env', () => ({ env }));
 vi.mock('@fal-ai/client', () => ({ fal: { queue: { submit } } }));
 vi.mock('@/server/prompts/thumbnailPrompt', () => ({
   generateThumbnailPrompt: thumbnailPrompt,
@@ -31,6 +31,13 @@ vi.mock('@/server/prompts/chatPrompt', () => ({
 const validPrompt = { valid_prompt: true, response: 'a crisp thumbnail' };
 const draftCost = getTextToImageModel('draft').creditsPerImage;
 
+/** A paid order, which is what sets the account's quality level. */
+const buy = async (userId: string, productId: string) =>
+  db.order.update({
+    where: { id: (await createOrder(userId)).id },
+    data: { productId, status: 'paid' },
+  });
+
 beforeEach(async () => {
   await resetDb();
   submit.mockReset().mockResolvedValue({ request_id: 'req_1' });
@@ -41,6 +48,7 @@ beforeEach(async () => {
 describe('submitGeneration', () => {
   it('charges, queues and records a generation', async () => {
     const user = await createUser({ credits: 5 });
+    await buy(user.id, 'creator-pro');
 
     const result = await submitGeneration(user, {
       prompt: 'a cat',
@@ -88,7 +96,7 @@ describe('submitGeneration', () => {
       kind: 'submitted',
       reply: 'I went with a bold red headline.',
       archetype: 'Coding / dev',
-      modelName: 'Nano Banana Pro',
+      modelName: 'Nano Banana 3',
     });
   });
 
@@ -159,6 +167,96 @@ describe('submitGeneration', () => {
     await expectLedgerBalanced(user.id);
   });
 
+  it.each(['https://thumbai.test', 'https://thumbai.test/'])(
+    'gives Fal a webhook URL that does not redirect (%s)',
+    async (base) => {
+      env.NEXT_PUBLIC_FAL_WEBHOOK_URL = base;
+      const user = await createUser({ credits: 5 });
+
+      await submitGeneration(user, { prompt: 'a cat' });
+
+      expect(submit.mock.calls[0][1].webhookUrl).toBe(
+        'https://thumbai.test/api/fal/webhook',
+      );
+    },
+  );
+
+  it.each([
+    ['free', null, { resolution: '1K', thinking_level: 'medium' }, 1],
+    [
+      'standard',
+      'creator-pro',
+      { resolution: '2K', thinking_level: 'medium' },
+      3,
+    ],
+    [
+      'premium',
+      'business-elite',
+      { resolution: '2K', thinking_level: 'high' },
+      3,
+    ],
+  ])(
+    'renders a %s account at its own quality and price',
+    async (_level, productId, input, cost) => {
+      const user = await createUser({ credits: 5 });
+      if (productId) await buy(user.id, productId);
+
+      await submitGeneration(user, { prompt: 'a cat', tier: 'quality' });
+
+      expect(submit.mock.calls[0][1].input).toMatchObject(input);
+      expect(await creditsOf(user.id)).toBe(5 - cost);
+    },
+  );
+
+  it('gives a free account one thumbnail on the good model, then stops', async () => {
+    const user = await createUser({ credits: FREE_PLAN.credits });
+
+    const result = await submitGeneration(user, {
+      prompt: 'a cat',
+      tier: 'draft',
+    });
+    expect(result).toMatchObject({ modelName: 'Nano Banana 3' });
+    expect(await creditsOf(user.id)).toBe(0);
+
+    thumbnailPrompt.mockClear();
+    const spent = await db.user.findUniqueOrThrow({ where: { id: user.id } });
+    await expect(
+      submitGeneration(spent, { prompt: 'a dog' }),
+    ).rejects.toMatchObject({ statusCode: 402 });
+    expect(thumbnailPrompt).not.toHaveBeenCalled();
+  });
+
+  it('renders 4K for premium only', async () => {
+    const standard = await createUser({ credits: 5 });
+    await buy(standard.id, 'creator-pro');
+    const body = { prompt: 'a cat', tier: 'quality', fourK: true };
+    await expect(submitGeneration(standard, body)).rejects.toMatchObject({
+      statusCode: 403,
+    });
+    expect(thumbnailPrompt).not.toHaveBeenCalled();
+
+    const premium = await createUser({ credits: 5 });
+    await buy(premium.id, 'business-elite');
+    await submitGeneration(premium, body);
+    expect(submit.mock.calls[0][1].input).toMatchObject({ resolution: '4K' });
+  });
+
+  it('keeps the best pack bought, unless it was refunded', async () => {
+    const user = await createUser({ credits: 9 });
+    const elite = await buy(user.id, 'business-elite');
+    await buy(user.id, 'creator-pro');
+    await submitGeneration(user, { prompt: 'a cat', tier: 'quality' });
+    expect(submit.mock.calls[0][1].input.thinking_level).toBe('high');
+
+    await db.order.update({
+      where: { id: elite.id },
+      data: { status: 'refunded' },
+    });
+    submit.mockResolvedValue({ request_id: 'req_2' });
+    await submitGeneration(user, { prompt: 'a cat', tier: 'quality' });
+    expect(submit.mock.calls[1][1].input.thinking_level).toBe('medium');
+  });
+
   it('rejects an oversized prompt', async () => {
     const user = await createUser({ credits: 5 });
     await expect(
@@ -198,7 +296,7 @@ describe('submitEdit', () => {
       kind: 'submitted',
       reply: "I'll brighten it.",
       archetype: null,
-      modelName: 'Nano Banana 2',
+      modelName: 'Nano Banana 3',
     });
     expect(chatPrompt).toHaveBeenCalledWith('brighter', [
       'https://fal.media/a.png',
@@ -211,8 +309,9 @@ describe('submitEdit', () => {
     });
   });
 
-  it('moves edits that redraw a person to Pro, at the edit price', async () => {
+  it('plans edits that redraw a person, at the edit price', async () => {
     const user = await createUser({ credits: 5 });
+    await buy(user.id, 'creator-pro');
     chatPrompt.mockResolvedValue({ ...validPrompt, unlocked: ['person'] });
 
     const result = await submitEdit(user, {
@@ -229,11 +328,12 @@ describe('submitEdit', () => {
     expect(submit.mock.calls[0][1].input).toMatchObject({
       system_prompt: EDIT_SYSTEM_PROMPT,
       resolution: '2K',
+      thinking_level: 'medium',
     });
     expect(await creditsOf(user.id)).toBe(5 - EDIT_MODEL.creditsPerImage);
   });
 
-  it('keeps text and colour edits on the quick model', async () => {
+  it('keeps text and colour edits on the quick settings', async () => {
     const user = await createUser({ credits: 5 });
     chatPrompt.mockResolvedValue({ ...validPrompt, unlocked: ['text'] });
 
@@ -244,10 +344,15 @@ describe('submitEdit', () => {
     });
 
     expect(submit.mock.calls[0][0]).toBe(EDIT_MODEL.endpointId);
+    expect(submit.mock.calls[0][1].input).toMatchObject({
+      resolution: '1K',
+      thinking_level: 'minimal',
+    });
   });
 
   it('briefs the prompt writer with the attached photos and answers', async () => {
     const user = await createUser({ credits: 5 });
+    await buy(user.id, 'creator-pro');
     const photos = ['https://fal.media/me.png', 'https://fal.media/logo.png'];
 
     await submitEdit(user, {
@@ -265,8 +370,12 @@ describe('submitEdit', () => {
       answers: { face: ['keep'] },
       referenceImageUrls: photos,
     });
-    // A design from photos runs on Pro at 2K and is priced like Quality.
+    // A design from photos is planned at 2K and priced like Quality.
     expect(submit.mock.calls[0][0]).toBe(PHOTO_MODEL.endpointId);
+    expect(submit.mock.calls[0][1].input).toMatchObject({
+      resolution: '2K',
+      thinking_level: 'medium',
+    });
     expect(await creditsOf(user.id)).toBe(5 - PHOTO_MODEL.creditsPerImage);
   });
 });

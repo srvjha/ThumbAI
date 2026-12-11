@@ -1,8 +1,12 @@
+import type { PlanLevel } from '@/config/plans';
+
 export interface UserData {
   id: string;
   email: string;
   credits: number;
   plan: string;
+  /** The quality their images are made at (/api/user only). */
+  level?: PlanLevel;
   role: string;
   createdAt: string;
   /**

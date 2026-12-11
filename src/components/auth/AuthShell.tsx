@@ -4,7 +4,6 @@ import { ArrowLeft } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { SAMPLES, type Sample } from '@/components/landing/samples';
-import { FREE_PLAN } from '@/config/plans';
 import { cn } from '@/lib/utils';
 
 /**
@@ -115,10 +114,8 @@ const SampleWall = () => (
       </p>
       <dl className='mt-6 flex gap-8 text-sm'>
         <div>
-          <dd className='font-mono text-xl tabular-nums'>
-            {FREE_PLAN.credits}
-          </dd>
-          <dt className='text-white/60'>free credits</dt>
+          <dd className='font-mono text-xl tabular-nums'>1</dd>
+          <dt className='text-white/60'>free thumbnail</dt>
         </div>
         <div>
           <dd className='font-mono text-xl tabular-nums'>16:9 · 9:16</dd>

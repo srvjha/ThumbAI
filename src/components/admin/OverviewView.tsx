@@ -88,7 +88,7 @@ const Kpis = ({
         delta={k && <Delta {...k.generations} />}
         hint={
           k &&
-          `${percent(k.successRate)} succeeded · ${fmt(k.failed.current)} failed`
+          `${percent(k.successRate)} succeeded · ${fmt(k.failed.current)} failed${k.cancelled.current ? ` · ${fmt(k.cancelled.current)} cancelled` : ''}`
         }
       />
       <KpiCard
@@ -232,6 +232,11 @@ export const OverviewView = () => {
               series={[
                 { key: 'completed', label: 'Completed', color: 'var(--viz-1)' },
                 { key: 'failed', label: 'Failed', color: 'var(--destructive)' },
+                {
+                  key: 'cancelled',
+                  label: 'Cancelled',
+                  color: 'var(--muted-foreground)',
+                },
                 { key: 'open', label: 'Still running', color: 'var(--viz-4)' },
               ]}
             />
@@ -418,9 +423,19 @@ export const OverviewView = () => {
                         </td>
                         <td className='px-2 py-2 text-right font-mono text-xs tabular-nums'>
                           {fmt(w.total)}
+                          {w.cancelled > 0 && (
+                            <span className='text-muted-foreground'>
+                              {' '}
+                              ({fmt(w.cancelled)} cancelled)
+                            </span>
+                          )}
                         </td>
                         <td className='px-4 py-2 text-right font-mono text-xs tabular-nums sm:px-5'>
-                          {percent(w.total ? w.failed / w.total : null)}
+                          {percent(
+                            w.total > w.cancelled
+                              ? w.failed / (w.total - w.cancelled)
+                              : null,
+                          )}
                         </td>
                       </tr>
                     ))}

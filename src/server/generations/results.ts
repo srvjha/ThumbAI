@@ -2,7 +2,7 @@ import 'server-only';
 import { after } from 'next/server';
 import { fal } from '@fal-ai/client';
 import { db } from '@/db';
-import { GEN_STATUS } from '@prisma/client';
+import { GEN_STATUS, type Prisma } from '@prisma/client';
 import { refundGeneration } from '@/server/credits';
 import { claimWindow } from '@/server/rateLimit';
 import { logGenerationEvent } from '@/server/generations/events';
@@ -93,6 +93,27 @@ export const markGenerationFailed = async (
 export const CANCELLED_REASON = 'Cancelled by user';
 
 /**
+ * A cancel is stored as FAILED with CANCELLED_REASON, but nothing broke.
+ * Anything that counts or shows failures separates the two with these.
+ */
+export const isCancelled = (row: {
+  status: GEN_STATUS;
+  error: string | null;
+}): boolean =>
+  row.status === GEN_STATUS.FAILED && row.error === CANCELLED_REASON;
+
+export const CANCELLED_WHERE = {
+  status: GEN_STATUS.FAILED,
+  error: CANCELLED_REASON,
+} satisfies Prisma.ThumbnailWhereInput;
+
+/** Real failures. `not` alone would drop the ones with no recorded error. */
+export const FAILED_WHERE = {
+  status: GEN_STATUS.FAILED,
+  OR: [{ error: null }, { error: { not: CANCELLED_REASON } }],
+} satisfies Prisma.ThumbnailWhereInput;
+
+/**
  * Stops one of the user's open generations and refunds it.
  *
  * Fal is asked to drop the job, but that is best effort: a job already
@@ -121,10 +142,7 @@ export const cancelGeneration = async (
     where: { id: row.id },
     select: { status: true, error: true },
   });
-  if (
-    settled.status !== GEN_STATUS.FAILED ||
-    settled.error !== CANCELLED_REASON
-  ) {
+  if (!isCancelled(settled)) {
     throw new ApiError('This generation has already finished', 409);
   }
 

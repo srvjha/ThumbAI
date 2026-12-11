@@ -11,6 +11,7 @@ import {
 } from '@/components/dashboard/format';
 import { ThemeSelect } from '@/components/theme/ThemeToggle';
 import { Button } from '@/components/ui/button';
+import { levelName } from '@/config/plans';
 import { useAuth } from '@/hooks/user/auth';
 import { useAnalytics } from '@/hooks/user/generations';
 
@@ -18,7 +19,7 @@ const Identity = () => {
   const { user, isLoaded } = useUser();
   const { data } = useAuth();
   const name = user?.fullName || user?.username || data?.email || '';
-  const plan = data?.plan ? data.plan.toLowerCase() : null;
+  const plan = data?.level ? levelName(data.level) : null;
 
   return (
     <section className='flex flex-col gap-5 rounded-2xl border bg-card p-5 sm:flex-row sm:items-center sm:p-6'>
@@ -40,7 +41,7 @@ const Identity = () => {
           {user?.primaryEmailAddress?.emailAddress ?? data?.email}
         </p>
         <p className='mt-2 text-xs text-muted-foreground'>
-          {plan && <span className='capitalize'>{plan} plan</span>}
+          {plan && <span>{plan} plan</span>}
           {plan && data?.createdAt && ' · '}
           {data?.createdAt && <>Member since {formatDate(data.createdAt)}</>}
         </p>

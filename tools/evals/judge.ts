@@ -13,13 +13,19 @@ const JUDGE_MODEL = process.env.OPENAI_JUDGE_MODEL ?? 'gpt-4.1';
 const generationVerdict = z.object({
   missing_elements: z
     .array(z.string())
-    .describe('Concrete things the user named that the prompt omits or changes.'),
+    .describe(
+      'Concrete things the user named that the prompt omits or changes.',
+    ),
   added_restrictions: z
     .array(z.string())
-    .describe('Restrictions, exclusions or substitutions the user did not ask for.'),
+    .describe(
+      'Restrictions, exclusions or substitutions the user did not ask for.',
+    ),
   archetype_fit: z.enum(['yes', 'partly', 'no']),
   headline_faithful: z.boolean(),
-  headline_issue: z.string().describe('Why the headline is not faithful, else "".'),
+  headline_issue: z
+    .string()
+    .describe('Why the headline is not faithful, else "".'),
   pass: z.boolean(),
   reason: z.string().describe('One sentence explaining the verdict.'),
 });
@@ -37,7 +43,7 @@ added_restrictions: anything the prompt forbids, swaps or tones down that the us
 archetype_fit: does the chosen design archetype suit the request? yes, partly, or no.
 
 headline_faithful: thumbnails carry a short hook of 1-5 words, never a full sentence. Judge it this way:
-- If the user dictated on-image text ('text "X"', 'write "X"', 'headline: X'), the headline must be exactly X.
+- If the user dictated on-image text ('text "X"', 'write "X"', 'headline: X'), the headline must be exactly X. If they dictated several texts (a subtitle, a badge), each must appear exactly, at any length.
 - If the user explicitly asked to keep the title as written ("keep the text same as the title"), the headline must be the full title.
 - Otherwise shortening, rearranging and fixing typos in the user's own words is correct and expected: "I did 100 pushups every day for a month" → "100 PUSHUPS" is faithful. A smaller tag line with more of the user's words is fine. Do not ask for the full title. Translating or transliterating the user's own words is fine. Unfaithful means: new words, claims, numbers or slogans the user never wrote ("IDEAS BLOCKED" for "Zero Project Ideas"), lettering that misstates the subject, or junk such as a placeholder tag line ("/", "null").
 - A described scene or artwork with no title may have no lettering, or a hook from the user's words; both are fine. A request with a title or topic should have lettering.
@@ -70,11 +76,17 @@ export const judgeGeneration = async (c: {
 };
 
 const editVerdict = z.object({
-  faithful: z.boolean().describe('The change states what the user asked, no more and no less.'),
-  widened: z.array(z.string()).describe('Changes the prompt makes that the user did not ask for.'),
+  faithful: z
+    .boolean()
+    .describe('The change states what the user asked, no more and no less.'),
+  widened: z
+    .array(z.string())
+    .describe('Changes the prompt makes that the user did not ask for.'),
   wrongly_kept: z
     .array(z.string())
-    .describe('Aspects the prompt says to preserve although the user asked to change them.'),
+    .describe(
+      'Aspects the prompt says to preserve although the user asked to change them.',
+    ),
   pass: z.boolean(),
   reason: z.string(),
 });
@@ -97,7 +109,10 @@ export const judgeEdit = async (c: {
     temperature: 0,
     messages: [
       { role: 'system', content: EDIT_RUBRIC },
-      { role: 'user', content: `USER MESSAGE:\n${c.request}\n\nEDIT PROMPT:\n${c.prompt}` },
+      {
+        role: 'user',
+        content: `USER MESSAGE:\n${c.request}\n\nEDIT PROMPT:\n${c.prompt}`,
+      },
     ],
     response_format: zodResponseFormat(editVerdict, 'verdict'),
   });

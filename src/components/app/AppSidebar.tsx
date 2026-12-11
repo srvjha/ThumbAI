@@ -199,7 +199,7 @@ export const AppSidebar = ({
 
       <SidebarFooter className='gap-3 overflow-hidden'>
         <Credits credits={credits} />
-        <NavUser email={data?.email} plan={data?.plan} />
+        <NavUser email={data?.email} level={data?.level} />
       </SidebarFooter>
 
       {rail}

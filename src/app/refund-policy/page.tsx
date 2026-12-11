@@ -5,7 +5,7 @@ import {
   LegalPage,
   Section,
 } from '@/components/legal/LegalPage';
-import { formatMoney, FREE_PLAN, PLANS } from '@/config/plans';
+import { formatMoney, PLANS } from '@/config/plans';
 
 export const metadata: Metadata = {
   title: 'Refund Policy',
@@ -24,7 +24,7 @@ export default function RefundPolicyPage() {
       intro={
         <p>
           All purchases on ThumbAI are final. Credit packs are non-refundable,
-          so please try the free credits before you buy.
+          so please use your free thumbnail before you buy.
         </p>
       }
     >
@@ -44,11 +44,11 @@ export default function RefundPolicyPage() {
           we do not exchange credits for cash.
         </p>
         <p>
-          Every new account gets {FREE_PLAN.credits} free credits so you can
-          judge the results before paying. By completing a purchase, you ask for
-          the credits to be delivered immediately and accept that, where the law
-          gives you a right to cancel a digital purchase, that right ends once
-          the credits are delivered.
+          Every new account gets one free thumbnail so you can judge the results
+          before paying. By completing a purchase, you ask for the credits to be
+          delivered immediately and accept that, where the law gives you a right
+          to cancel a digital purchase, that right ends once the credits are
+          delivered.
         </p>
       </Section>
 

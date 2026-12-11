@@ -18,8 +18,8 @@ export const PricingTeaser = () => {
             Pay per thumbnail, not per month.
           </RevealItem>
           <RevealItem as='p' className='mt-6 max-w-md text-lg leading-relaxed'>
-            Buy a pack of credits once, no subscription. Start with{' '}
-            {FREE_PLAN.credits} free and top up when you need more.
+            Buy a pack of credits once, no subscription. Your first thumbnail is
+            free; top up when you need more.
           </RevealItem>
           <RevealItem as='ul' className='mt-8 max-w-sm space-y-2'>
             {CREDIT_COSTS.map((c) => (
@@ -58,7 +58,7 @@ export const PricingTeaser = () => {
               <p className='text-muted-foreground'>
                 <CountUp
                   to={plan.credits}
-                  suffix=' credits'
+                  suffix={plan.credits === 1 ? ' credit' : ' credits'}
                   className='text-foreground'
                 />{' '}
                 &middot; {plan.tagline}

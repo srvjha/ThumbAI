@@ -18,36 +18,50 @@ describe('assembleImagePrompt', () => {
     const prompt = assembleImagePrompt({
       family: 'gemini',
       scene,
-      headline: 'WHAT IS CDN?',
-      headlineStyle: 'heavy white sans-serif, upper left',
+      text: {
+        headline: {
+          text: 'WHAT IS CDN?',
+          style: 'heavy white sans-serif, upper left',
+        },
+      },
       face: null,
     });
     expect(prompt.match(/"WHAT IS CDN\?"/g)).toHaveLength(1);
     expect(prompt).toContain('spelled exactly as written');
+    expect(prompt).toContain('set in heavy white sans-serif, upper left;');
     expect(prompt).not.toMatch(/category:/i);
   });
 
-  it('sets a tag line beneath the headline, each quoted once', () => {
-    const prompt = assembleImagePrompt({
-      family: 'gemini',
-      scene,
-      headline: 'DESIGN NETFLIX',
-      headlineStyle: null,
-      tagline: 'FROM FIRST PRINCIPLES',
-      face: null,
-    });
-    expect(prompt.match(/"DESIGN NETFLIX"/g)).toHaveLength(1);
-    expect(prompt.match(/"FROM FIRST PRINCIPLES"/g)).toHaveLength(1);
-    expect(prompt).toContain('carry no labels');
-  });
+  it.each(['gemini', 'openai'] as const)(
+    'gives every piece of text its own words and look, for %s',
+    (family) => {
+      const prompt = assembleImagePrompt({
+        family,
+        scene,
+        text: {
+          headline: { text: 'THE AI BUBBLE', style: 'heavy white' },
+          tagline: { text: 'are we about to lose it all?', style: 'thin grey' },
+          others: [{ text: 'NEW EPISODE', style: 'white on a red badge' }],
+        },
+        face: null,
+      });
+      for (const [text, look] of [
+        ['headline "THE AI BUBBLE"', 'heavy white'],
+        ['tag line "are we about to lose it all\\?"', 'thin grey'],
+        ['text "NEW EPISODE"', 'white on a red badge'],
+      ]) {
+        expect(prompt).toMatch(new RegExp(`${text},? set in ${look}`));
+      }
+      expect(prompt).toMatch(/no labels/);
+    },
+  );
 
   it('states there is no text when there is no headline', () => {
     expect(
       assembleImagePrompt({
         family: 'gemini',
         scene,
-        headline: null,
-        headlineStyle: null,
+        text: { headline: null },
         face: null,
       }),
     ).toContain('free of any words');
@@ -57,14 +71,86 @@ describe('assembleImagePrompt', () => {
     const prompt = assembleImagePrompt({
       family: 'openai',
       scene,
-      headline: 'IN 5 MIN',
-      headlineStyle: null,
+      text: { headline: { text: 'IN 5 MIN', style: null } },
       face: null,
     });
     expect(prompt.startsWith('Purpose:')).toBe(true);
     expect(prompt).toContain(
-      'Text (EXACT, verbatim, appears once): "IN 5 MIN"',
+      'Text (EXACT, verbatim, appears once): headline "IN 5 MIN"',
     );
+  });
+});
+
+describe('lettering the image does not have', () => {
+  const assemble = (
+    scene: string,
+    headline: { text: string; style: string | null } | null,
+  ) =>
+    assembleImagePrompt({
+      family: 'gemini',
+      scene,
+      text: { headline },
+      face: null,
+    });
+
+  it.each([
+    [
+      "elegant serif, white with the '7' in gold, upper left; the tag line smaller underneath in champagne gold",
+      "elegant serif, white with the '7' in gold, upper left",
+    ],
+    ['heavy white, upper right. No tag line.', 'heavy white, upper right'],
+    [
+      "heavy white, upper left, 'ROBOTS' in blue, 'NEW EPISODE' on a red badge",
+      "heavy white, upper left, 'ROBOTS' in blue",
+    ],
+  ])('leaves the headline only its own look: %s', (style, kept) => {
+    expect(assemble('A scene.', { text: 'TENGO 7 ROBOTS', style })).toContain(
+      `set in ${kept}; icons`,
+    );
+  });
+
+  it('falls back to the default look when nothing of the style is left', () => {
+    expect(
+      assemble('A scene.', { text: 'HI', style: 'the tag line in yellow' }),
+    ).toContain('set in a heavy, bold sans-serif');
+  });
+
+  it.each([
+    [
+      'A YouTube thumbnail about Docker. Space is left above for the headline and subtitle. Blue light.',
+      'A YouTube thumbnail about Docker. Space is left above for the headline. Blue light.',
+    ],
+    [
+      'A whale, seen up close. The whale sits centre, leaving the right open for the headline with the tag line beneath it. Blue light.',
+      'A whale, seen up close. The whale sits centre, leaving the right open for the headline. Blue light.',
+    ],
+    [
+      'A whale. It fills the left half, while the lower area is lit to house the subtitle. Blue light.',
+      'A whale. It fills the left half. Blue light.',
+    ],
+    [
+      'A whale. The tag line glows in gold below. Blue light.',
+      'A whale. Blue light.',
+    ],
+  ])('takes a missing tag line out of the scene: %s', (scene, kept) => {
+    const prompt = assemble(scene, { text: 'DOCKER', style: null });
+    expect(prompt.split('\n\n')[0]).toBe(kept);
+  });
+
+  it('takes a missing headline out of the scene', () => {
+    const prompt = assemble(
+      'A samurai on a rooftop. He stands on the right, while the left is open for the headline and tag line. Rain falls.',
+      null,
+    );
+    expect(prompt.split('\n\n')[0]).toBe(
+      'A samurai on a rooftop. He stands on the right, while the left is open. Rain falls.',
+    );
+  });
+
+  it('keeps subtitles that are what the video is about', () => {
+    const about =
+      'A YouTube thumbnail for a video about adding subtitles in CapCut. A phone shows a glowing subtitle bar.';
+    expect(assemble(about, { text: 'CAPCUT', style: null })).toContain(about);
   });
 });
 

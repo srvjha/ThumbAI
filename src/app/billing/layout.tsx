@@ -6,6 +6,6 @@ export default async function BillingLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const sidebar = await getSidebarDefaults(true);
+  const sidebar = await getSidebarDefaults();
   return <AppShell {...sidebar}>{children}</AppShell>;
 }

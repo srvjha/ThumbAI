@@ -44,7 +44,7 @@ const Kpis = ({ data }: { data: AnalyticsData }) => {
       <StatTile
         label='Success rate'
         value={formatPercent(totals.successRate)}
-        hint={`${formatCount(totals.failed)} failed, refunded`}
+        hint={`${formatCount(totals.failed)} failed${totals.cancelled ? ` · ${formatCount(totals.cancelled)} cancelled` : ''}, refunded`}
       />
       <StatTile
         label='Credits spent'
@@ -199,7 +199,7 @@ export const AnalyticsView = () => {
           <div className='grid gap-4 lg:grid-cols-2'>
             <ChartCard
               title='Credits spent vs purchased'
-              description='Running totals. Spend is estimated from each model’s per-image price; failed jobs are refunded and excluded.'
+              description='Running totals. Failed and cancelled jobs are refunded and excluded.'
               legend={
                 <div className='flex flex-wrap gap-x-5 gap-y-1'>
                   <LegendItem
@@ -218,7 +218,7 @@ export const AnalyticsView = () => {
                 columns: [
                   unit === 'week' ? 'Week of' : 'Date',
                   'Purchased',
-                  'Spent (est.)',
+                  'Spent',
                 ],
                 rows: data.series.map((point) => [
                   formatBucket(point.date, true),

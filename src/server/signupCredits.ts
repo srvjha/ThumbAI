@@ -73,7 +73,10 @@ export const ipBucket = (ip: string): string | null => {
   const tailParts = tail ? tail.split(':') : [];
   const missing = 8 - headParts.length - tailParts.length;
   const full = [...headParts, ...Array(missing).fill('0'), ...tailParts];
-  return `${full.slice(0, 4).map((h) => h.padStart(4, '0')).join(':')}::/64`;
+  return `${full
+    .slice(0, 4)
+    .map((h) => h.padStart(4, '0'))
+    .join(':')}::/64`;
 };
 
 let warnedNoSalt = false;
@@ -100,7 +103,11 @@ export const hashIp = (ip: string | null): string | null => {
 /** Decides the grant. Read-only; the caller records the outcome. */
 export const decideSignupCredits = async (
   tx: Prisma.TransactionClient,
-  { normalized, email, ipHash }: { normalized: string; email: string; ipHash: string | null },
+  {
+    normalized,
+    email,
+    ipHash,
+  }: { normalized: string; email: string; ipHash: string | null },
 ): Promise<{ granted: true } | { granted: false; reason: RefusalReason }> => {
   if (!MailChecker.isValid(email)) {
     return { granted: false, reason: 'disposable_email' };
@@ -203,7 +210,5 @@ export const signupRefusal = async (
     where: { user_id: userId },
     select: { granted: true, reason: true },
   });
-  return attempt && !attempt.granted
-    ? (attempt.reason as RefusalReason)
-    : null;
+  return attempt && !attempt.granted ? (attempt.reason as RefusalReason) : null;
 };

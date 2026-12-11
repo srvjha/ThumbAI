@@ -1,6 +1,7 @@
 import 'server-only';
 import { db } from '@/db';
 import { sourceOf } from '@/server/analytics/track';
+import { CANCELLED_REASON } from '@/server/generations/results';
 
 /**
  * The admin overview: every chart on /admin from one call.
@@ -97,13 +98,15 @@ export const getOverview = async (days: RangeDays) => {
     db.$queryRawUnsafe<DayRow[]>(
       `SELECT ${day('"createdAt"')} AS day,
               count(*) FILTER (WHERE status = 'COMPLETED') AS completed,
-              count(*) FILTER (WHERE status = 'FAILED') AS failed,
+              count(*) FILTER (WHERE status = 'FAILED' AND error IS DISTINCT FROM $3) AS failed,
+              count(*) FILTER (WHERE status = 'FAILED' AND error = $3) AS cancelled,
               count(*) FILTER (WHERE status IN ('PENDING', 'IN_PROGRESS')) AS open,
               coalesce(sum(cardinality(image_url)), 0) AS images
        FROM "Thumbnail" WHERE "createdAt" >= $1 AND ${day('"createdAt"')} >= $2::date
        GROUP BY 1`,
       loose,
       since,
+      CANCELLED_REASON,
     ),
     db.$queryRawUnsafe<DayRow[]>(
       `SELECT ${day('"createdAt"')} AS day,
@@ -166,14 +169,17 @@ export const getOverview = async (days: RangeDays) => {
         tier: string | null;
         total: bigint;
         failed: bigint;
+        cancelled: bigint;
       }[]
     >(
       `SELECT model_used::text AS workflow, model_tier::text AS tier, count(*) AS total,
-              count(*) FILTER (WHERE status = 'FAILED') AS failed
+              count(*) FILTER (WHERE status = 'FAILED' AND error IS DISTINCT FROM $3) AS failed,
+              count(*) FILTER (WHERE status = 'FAILED' AND error = $3) AS cancelled
        FROM "Thumbnail" WHERE "createdAt" >= $1 AND ${day('"createdAt"')} >= $2::date
        GROUP BY 1, 2`,
       currentLoose,
       currentSince,
+      CANCELLED_REASON,
     ),
     db.$queryRawUnsafe<
       { p50: number | null; p95: number | null; avg: number | null }[]
@@ -255,6 +261,7 @@ export const getOverview = async (days: RangeDays) => {
       signups: num(signupsBy.get(date)?.signups),
       completed: num(g?.completed),
       failed: num(g?.failed),
+      cancelled: num(g?.cancelled),
       open: num(g?.open),
       images: num(g?.images),
       creditsSpent: num(c?.spent),
@@ -284,6 +291,7 @@ export const getOverview = async (days: RangeDays) => {
 
   const generationsTotal = sum('completed');
   const failedTotal = sum('failed');
+  const cancelledTotal = sum('cancelled');
   const finished = generationsTotal.current + failedTotal.current;
 
   const [
@@ -313,11 +321,18 @@ export const getOverview = async (days: RangeDays) => {
       },
       views: sum('views'),
       generations: {
-        current: generationsTotal.current + failedTotal.current,
-        previous: generationsTotal.previous + failedTotal.previous,
+        current:
+          generationsTotal.current +
+          failedTotal.current +
+          cancelledTotal.current,
+        previous:
+          generationsTotal.previous +
+          failedTotal.previous +
+          cancelledTotal.previous,
       },
       successRate: finished ? generationsTotal.current / finished : null,
       failed: failedTotal,
+      cancelled: cancelledTotal,
       images: sum('images'),
       creditsSpent: sum('creditsSpent'),
       creditsOutstanding: creditsOutstanding._sum.credits ?? 0,
@@ -378,6 +393,7 @@ export const getOverview = async (days: RangeDays) => {
       tier: w.tier,
       total: num(w.total),
       failed: num(w.failed),
+      cancelled: num(w.cancelled),
     })),
     creditBuckets: BUCKETS.map((bucket) => ({
       bucket,

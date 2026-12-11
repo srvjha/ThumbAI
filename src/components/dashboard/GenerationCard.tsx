@@ -18,7 +18,9 @@ const Placeholder = ({ item }: { item: GenerationItem }) => (
     ) : (
       <>
         <ImageOff className='size-5' />
-        {item.status === 'FAILED' ? 'Credits refunded' : 'No image'}
+        {item.status === 'FAILED' || item.status === 'CANCELLED'
+          ? 'Credits refunded'
+          : 'No image'}
       </>
     )}
   </div>

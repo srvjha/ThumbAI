@@ -25,6 +25,6 @@ export default async function AdminLayout({
     : null;
   if (user?.role !== 'ADMIN' || user.deleted_at) notFound();
 
-  const sidebar = await getSidebarDefaults(true);
+  const sidebar = await getSidebarDefaults();
   return <AppShell {...sidebar}>{children}</AppShell>;
 }

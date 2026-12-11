@@ -12,13 +12,20 @@ import {
 import {
   assembleImagePrompt,
   faceClause,
+  type Lettering,
   type ModelFamily,
 } from '@/server/prompts/imageRules';
 import {
   parsePreferences,
   type Preferences,
 } from '@/server/prompts/preferences';
-import { explicitText, inventedWords } from '@/server/prompts/textOrigin';
+import {
+  explicitTexts,
+  fieldText,
+  inventedWords,
+  isVerbatim,
+  sameText,
+} from '@/server/prompts/textOrigin';
 
 /**
  * Turns a user's request into an image prompt, in two steps.
@@ -97,11 +104,28 @@ If none fits clearly, pick the closest.`,
   return parsed;
 };
 
+const lettering = z.object({
+  text: z.string(),
+  style: z
+    .string()
+    .nullable()
+    .describe('In English: the font, colour and placement of this text only.'),
+});
+
 const writerSchema = z.object({
+  requested_text: z
+    .array(z.string())
+    .describe(
+      'Every text the user said to put on the image, each copied character for character. [] when they dictated none; a video title or topic is not dictated text.',
+    ),
   scene: z.string(),
-  headline: z.string().nullable(),
-  tagline: z.string().nullable(),
-  headline_style: z.string().nullable(),
+  headline: lettering.nullable(),
+  tagline: lettering.nullable(),
+  other_text: z
+    .array(lettering)
+    .describe(
+      'Requested texts that are neither the headline nor the tagline, such as a badge or split-screen labels. Usually [].',
+    ),
   person_image: z
     .number()
     .int()
@@ -118,6 +142,8 @@ const writerSchema = z.object({
     ),
   reply: z.string(),
 });
+
+type Written = z.infer<typeof writerSchema>;
 
 const peopleRules = (prefs: Preferences, photoCount: number): string => {
   const position = prefs.lines.find((l) => l.startsWith('Where should you'));
@@ -162,13 +188,14 @@ PEOPLE
 ${peopleRules(prefs, photos)}
 ${photos > 0 ? `\nATTACHED IMAGES\n${photos} image(s) are attached, in order. Refer to them by position ("the first image"). Describe their contents accurately and never contradict what you see.\n` : ''}
 HEADLINE
-- If the request says what text goes on the image ("Text on the thumbnail:", "with the text", "write", "headline:"), headline is that text exactly, character for character.
+- If the request says what text goes on the image, in any language ("Text on the thumbnail:", "with the text", "write", "headline:", "smaller text", "un texto que diga"), list every such text in requested_text and place each one exactly once, character for character and at any length: the main one is headline, a smaller second line is tagline, and anything else (a badge, a sign, one label per side of a split) goes in other_text. Add no text of your own beside a requested headline. The limits below are for hooks you write, not for requested text.
 - If the request asks for its title to be shown ("place the title at the top", "main title text"), headline is that title exactly, up to 6 words; longer titles get the hook rule.
 - Quotes alone do not make text a headline: a quoted video title or topic ('for topic "Lets design Netflix from first principles"') is the title, and the hook rule below applies.
 - Otherwise, if the request is a video title or topic, write a 1-4 word hook following the recipe's text guidance. Every word in it must appear in the request: shortening, reordering, plurals and fixing obvious typos are fine ("5AM FOR 30 DAYS"), but keep a number the user wrote when it is the hook ("7 MISTAKES"), and never add a word, idea, claim, slogan or number the user did not write ("best budget laptops" is "BEST BUDGET LAPTOPS", never "10 BEST LAPTOPS").
 - tagline: optional, at most 4 words, only when the title has a second part worth keeping that the headline left out, again using only the user's words. "Lets design Netflix from first principles" → headline "DESIGN NETFLIX", tagline "FROM FIRST PRINCIPLES". Otherwise null: never a symbol, a dash or the whole request.
 - Otherwise headline is null: when the request describes a scene or artwork rather than naming a video topic (for example "show me afraid in a garage holding roller skates"), or asks for no text.
-- Never more than 5 words in the headline. headline_style gives font weight, colour, outline and placement, fitted to the composition, and may colour the single most important word in an accent such as the brand's own colour (for example "heavy white condensed sans-serif with 'NETFLIX' in Netflix red, upper left; the tag line in yellow beneath"). It describes the look only: refer to "the tag line" rather than repeating its words. null when headline is null.
+- Never more than 5 words in a headline you write.
+- Each text has its own style: font weight, colour, outline and placement, fitted to the composition. The headline's may colour the single most important word in an accent such as the brand's own colour (for example "heavy white condensed sans-serif with 'NETFLIX' in Netflix red, upper left"); a tagline's says where it sits (for example "yellow medium-weight sans-serif, directly beneath the headline"). A style describes the look of its own text only and never mentions another text.
 ${
   brief.kind === 'youtube'
     ? `
@@ -184,9 +211,9 @@ SCENE
 Write scene as 3-6 sentences of natural prose, 70-150 words:
 1. Open with the purpose: "${purpose}".
 2. The focal subject and what it is doing, then the setting.
-3. The composition: where the subject sits and where empty space is left for the headline.
+3. The composition: where the subject sits and where empty space is left for the headline, or no mention of a headline when it is null.
 4. Lighting, a palette of named colours, and the art style.
-Describe what is in the image with positive phrasing ("a clean, empty backdrop", not "no clutter"). Never write the headline, a tag line, or any other words or numerals to be drawn (such as "a giant numeral 5") inside scene, because the image model paints whatever it is told to draw, and never mention these instructions, the recipe or a category name.
+Describe what is in the image with positive phrasing ("a clean, empty backdrop", not "no clutter"). Never write the headline, a tag line, or any other words or numerals to be drawn (such as "a giant numeral 5") inside scene, and never mention a tag line or subtitle there, because the image model paints whatever it is told to draw, and never mention these instructions, the recipe or a category name.
 
 needs_web_search: true only when the image must show something real that has to be accurate: a specific product, a real logo, a recognisable place or public figure, or current events. Otherwise false.
 
@@ -244,9 +271,6 @@ const write = async (
   }
 };
 
-const lettering = (w: { headline: string | null; tagline: string | null }) =>
-  [w.headline, w.tagline].filter((t): t is string => Boolean(t?.trim()));
-
 /**
  * The writer sometimes fills an empty tag line with "/", "null" or the whole
  * title; any of those would be painted on the image.
@@ -271,13 +295,109 @@ const dropInvented = (raw: string | null, request: string): string | null => {
 };
 
 /**
+ * The text the user dictated, word for word. Recognised phrasings come first
+ * as they carry the user's own letter case; the writer's list adds other
+ * phrasings and languages, believed only when the text is in the request. A
+ * blog brief is an article, where a quote dictates nothing.
+ */
+const dictatedTexts = (brief: ThumbnailBrief, written: Written): string[] =>
+  brief.kind === 'blog'
+    ? []
+    : [
+        ...explicitTexts(brief.request),
+        ...written.requested_text.filter((t) => isVerbatim(t, brief.request)),
+      ];
+
+const allLettering = (w: Written): Lettering[] =>
+  [w.headline, w.tagline, ...w.other_text].filter((l) => l !== null);
+
+/** What the writer should fix in its draft's lettering, or null. */
+const letteringFault = (
+  brief: ThumbnailBrief,
+  written: Written,
+): string | null => {
+  const dictated = dictatedTexts(brief, written);
+  const placed = allLettering(written).map((l) => l.text);
+  // Only recognised phrasings force a redraft: the writer may have listed a
+  // plain title by mistake, and insisting would paint it in full.
+  const missing =
+    brief.kind === 'blog'
+      ? []
+      : explicitTexts(brief.request).filter(
+          (d) => !placed.some((t) => sameText(t, d)),
+        );
+  // An invented word is a claim the user never made ("FAST", "10 BEST").
+  const invented = placed
+    .filter((t) => !dictated.some((d) => sameText(d, t)))
+    .flatMap((t) => inventedWords(t, brief.request));
+  const faults = [
+    invented.length > 0 &&
+      `your previous draft put words on the image that the user never wrote (${invented.join(', ')}). Use only the user's own words for headline and tagline.`,
+    missing.length > 0 &&
+      `your previous draft left out text the request seems to put on the image (${missing.map((t) => `"${t}"`).join(', ')}). If the user asked to see it written, place it exactly as they wrote it.`,
+  ].filter(Boolean);
+  return faults.length > 0 ? `CORRECTION: ${faults.join(' ')}` : null;
+};
+
+/**
+ * The lettering that goes on the image. Text the user dictated is kept as
+ * they wrote it; the limits on hooks apply only to words the writer chose.
+ */
+const settleLettering = (brief: ThumbnailBrief, written: Written) => {
+  const dictated = dictatedTexts(brief, written);
+  const settle = (
+    line: Lettering | null,
+    clean: (text: string, request: string) => string | null,
+  ): Lettering | null => {
+    if (!line) return null;
+    const text =
+      dictated.find((d) => sameText(d, line.text)) ??
+      clean(line.text, brief.request);
+    return text ? { ...line, text } : null;
+  };
+
+  let headline = settle(written.headline, dropInvented);
+  let tagline = settle(written.tagline, cleanTagline);
+  const others = written.other_text
+    .map((line) => settle(line, () => null))
+    .filter((line) => line !== null);
+
+  const field = brief.kind === 'blog' ? null : fieldText(brief.request);
+  if (
+    field &&
+    ![headline, tagline, ...others].some((l) => l && sameText(l.text, field))
+  ) {
+    headline = { text: field, style: headline?.style ?? null };
+  }
+
+  // A tag line needs a headline to sit under.
+  if (!headline) {
+    const asked = dictated.some((d) => tagline && sameText(d, tagline.text));
+    headline = asked ? tagline : null;
+    tagline = null;
+  }
+  // Drawn twice is as wrong as not drawn.
+  const [first, second, ...rest] = [headline, tagline, ...others].map(
+    (line, i, all) =>
+      line && all.findIndex((l) => l && sameText(l.text, line.text)) === i
+        ? line
+        : null,
+  );
+  return {
+    headline: first,
+    tagline: second,
+    others: rest.filter((line) => line !== null),
+  };
+};
+
+/**
  * The image model draws every quoted string, so lettering quoted in the
  * scene as well as in the text clause would be drawn twice.
  */
-const unquote = (scene: string, texts: [string | null, string][]): string =>
-  texts.reduce<string>((out, [text, name]) => {
-    if (!text) return out;
-    const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const unquote = (scene: string, texts: [Lettering | null, string][]): string =>
+  texts.reduce<string>((out, [line, name]) => {
+    if (!line?.text.trim()) return out;
+    const escaped = line.text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return out.replace(new RegExp(`["'“‘]${escaped}["'”’]`, 'gi'), name);
   }, scene);
 
@@ -298,25 +418,9 @@ export const generateThumbnailPrompt = async (
 
   const archetype = (prefs.archetype ?? triage.archetype) as ArchetypeId;
   let written = await write(brief, archetype, prefs);
-  const invented = lettering(written).flatMap((t) =>
-    inventedWords(t, brief.request),
-  );
-  if (invented.length > 0 && !explicitText(brief.request)) {
-    // An invented word is a claim the user never made ("FAST", "10 BEST"),
-    // so give the writer one more go with the offending words named.
-    written = await write(
-      brief,
-      archetype,
-      prefs,
-      `CORRECTION: your previous draft put words on the image that the user never wrote (${invented.join(', ')}). Use only the user's own words for headline and tagline.`,
-    );
-  }
-  const headline = explicitText(brief.request)
-    ? written.headline?.trim() || null
-    : dropInvented(written.headline, brief.request);
-  const tagline = headline
-    ? cleanTagline(written.tagline, brief.request)
-    : null;
+  const fault = letteringFault(brief, written);
+  if (fault) written = await write(brief, archetype, prefs, fault);
+  const text = settleLettering(brief, written);
   const photos = brief.referenceImageUrls?.length ?? 0;
 
   const personIndex =
@@ -343,24 +447,19 @@ export const generateThumbnailPrompt = async (
     valid_prompt: true,
     response: assembleImagePrompt({
       family: brief.family,
+      // The draft's own lettering: a line that was cut may be quoted here too.
       scene: unquote(written.scene, [
-        [headline, 'the headline'],
-        [tagline, 'the tag line'],
+        [written.headline, 'the headline'],
+        [written.tagline, 'the tag line'],
+        ...written.other_text.map((l): [Lettering, string] => [l, 'the text']),
       ]),
-      headline,
-      headlineStyle:
-        written.headline_style &&
-        unquote(written.headline_style, [
-          [headline, 'the headline'],
-          [tagline, 'the tag line'],
-        ]),
-      tagline,
+      text,
       face,
     }),
     needs_factual_grounding: written.needs_web_search,
     archetype,
     archetypeLabel: archetypesFor(brief.kind)[archetype]?.label,
-    headline,
+    headline: text.headline?.text ?? null,
     reply: written.reply.trim() || undefined,
   };
 };

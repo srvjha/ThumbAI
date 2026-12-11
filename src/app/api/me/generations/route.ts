@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GEN_STATUS, type Prisma } from '@prisma/client';
 import { parseWorkflow } from '@/server/generations/input';
 import { db } from '@/db';
-import { scheduleStaleReconcile } from '@/server/generations/results';
+import {
+  CANCELLED_WHERE,
+  FAILED_WHERE,
+  scheduleStaleReconcile,
+} from '@/server/generations/results';
 import { ApiResponse } from '@/utils/ApiResponse';
 import { ApiError, apiErrorResponse } from '@/server/errors';
 import {
@@ -14,18 +18,19 @@ import { requireUser } from '@/server/auth';
 const DEFAULT_LIMIT = 24;
 const MAX_LIMIT = 60;
 
-const STATUS_FILTERS: Record<string, GEN_STATUS[]> = {
-  COMPLETED: [GEN_STATUS.COMPLETED],
-  FAILED: [GEN_STATUS.FAILED],
+const STATUS_FILTERS: Record<string, Prisma.ThumbnailWhereInput> = {
+  COMPLETED: { status: GEN_STATUS.COMPLETED },
+  FAILED: FAILED_WHERE,
+  CANCELLED: CANCELLED_WHERE,
   // Queued and running look the same to the user.
-  PENDING: [GEN_STATUS.PENDING, GEN_STATUS.IN_PROGRESS],
+  PENDING: { status: { in: [GEN_STATUS.PENDING, GEN_STATUS.IN_PROGRESS] } },
 };
 
 /**
  * GET /api/me/generations — the signed-in user's generations, newest first.
  *
  * Query: cursor (id of the last item seen), limit, workflow, status
- * (COMPLETED | FAILED | PENDING), aspect_ratio, q (prompt search).
+ * (COMPLETED | FAILED | CANCELLED | PENDING), aspect_ratio, q (prompt search).
  */
 export const GET = async (req: NextRequest) => {
   try {
@@ -52,7 +57,7 @@ export const GET = async (req: NextRequest) => {
     const where: Prisma.ThumbnailWhereInput = {
       user_id: user.id,
       ...(workflow ? { model_used: workflow } : {}),
-      ...(status ? { status: { in: STATUS_FILTERS[status] } } : {}),
+      ...(status ? STATUS_FILTERS[status] : {}),
       ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
       ...(q
         ? { user_prompt: { contains: q.slice(0, 200), mode: 'insensitive' } }

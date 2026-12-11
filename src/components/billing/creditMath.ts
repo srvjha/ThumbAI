@@ -1,4 +1,10 @@
-import { CREDIT_COSTS, PLANS, formatMoney, type Plan } from '@/config/plans';
+import {
+  CREDIT_COSTS,
+  PLANS,
+  formatMoney,
+  type Plan,
+  type PlanLevel,
+} from '@/config/plans';
 
 /** Paid plans in display order, cheapest first. */
 export const PAID_PLANS: Plan[] = Object.values(PLANS).sort(
@@ -8,6 +14,8 @@ export const PAID_PLANS: Plan[] = Object.values(PLANS).sort(
 const costOf = (label: (typeof CREDIT_COSTS)[number]['label']): number =>
   CREDIT_COSTS.find((c) => c.label === label)?.credits ?? 1;
 
+/** A new design on the free plan. */
+export const FREE_COST = costOf('Free thumbnail');
 export const DRAFT_COST = costOf('Draft thumbnail');
 export const QUALITY_COST = costOf('Quality thumbnail');
 export const EDIT_COST = costOf('Edit an existing image');
@@ -39,6 +47,12 @@ export const perCreditSavingsPercent = (plan: Plan): number => {
   const priciest = Math.max(...PAID_PLANS.map(centsPerCredit));
   return Math.floor((1 - centsPerCredit(plan) / priciest) * 100);
 };
+
+/** What a balance covers at the free level, where one price fits all. */
+export const freeThumbnails = (credits: number) =>
+  Math.floor(Math.max(credits, 0) / FREE_COST);
+
+export const isFree = (level?: PlanLevel) => level === 'free';
 
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;

@@ -11,7 +11,11 @@ import { generateChatPrompt } from '@/server/prompts/chatPrompt';
 const PHOTO = 'https://thumbai.srvjha.in/samples/podcast-remote.webp';
 
 const cases = [
-  { name: 'short playful request', request: 'iron man on india', family: 'openai' as const },
+  {
+    name: 'short playful request',
+    request: 'iron man on india',
+    family: 'openai' as const,
+  },
   {
     name: 'detailed scene, no title',
     request:
@@ -24,9 +28,21 @@ const cases = [
       'make a instagram reel cover image for title what is cdn make it look like person with the title at center and diagrams around it',
     family: 'gemini' as const,
   },
-  { name: 'launch', request: 'Next.js 16 is finally here', family: 'gemini' as const },
-  { name: 'challenge', request: 'I tried waking up at 5am for 30 days', family: 'gemini' as const },
-  { name: 'comparison', request: 'React vs Svelte in 2026', family: 'openai' as const },
+  {
+    name: 'launch',
+    request: 'Next.js 16 is finally here',
+    family: 'gemini' as const,
+  },
+  {
+    name: 'challenge',
+    request: 'I tried waking up at 5am for 30 days',
+    family: 'gemini' as const,
+  },
+  {
+    name: 'comparison',
+    request: 'React vs Svelte in 2026',
+    family: 'openai' as const,
+  },
   {
     name: 'results',
     request: 'how I grew my channel from 0 to 10k subscribers in 6 months',
@@ -37,6 +53,15 @@ const cases = [
     request: 'Docker crash course\nText on the thumbnail: "DOCKER IN 1 HOUR"',
     family: 'gemini' as const,
     expectHeadline: 'DOCKER IN 1 HOUR',
+  },
+  {
+    name: 'user-given second line, over the hook limit',
+    request:
+      'Elegant thumbnail for a Spanish video about AI. The woman from the photo on the right. Title text "TENGO 7 ROBOTS" with the 7 in gold, and smaller text "La IA lo cambia todo".\nText on the thumbnail: "TENGO 7 ROBOTS"',
+    family: 'gemini' as const,
+    referenceImageUrls: [PHOTO],
+    expectHeadline: 'TENGO 7 ROBOTS',
+    expectTagline: 'La IA lo cambia todo',
   },
   {
     name: 'photo, keep face',
@@ -54,12 +79,18 @@ const cases = [
   },
   {
     name: 'quoted topic is a title, not the headline',
-    request: 'Make a youtube thumbnail for topic "Lets design netflix from first priniciples"',
+    request:
+      'Make a youtube thumbnail for topic "Lets design netflix from first priniciples"',
     family: 'gemini' as const,
     referenceImageUrls: [PHOTO],
     answers: { category: ['coding'], face: ['keep'], appearance: ['left'] },
   },
-  { name: 'gibberish', request: 'asdkjh qweoiu zzxq', family: 'gemini' as const, expectInvalid: true },
+  {
+    name: 'gibberish',
+    request: 'asdkjh qweoiu zzxq',
+    family: 'gemini' as const,
+    expectInvalid: true,
+  },
 ];
 
 const edits = [
@@ -93,7 +124,9 @@ describe('prompt evals', () => {
     }
 
     out.push('# Chat edits\n');
-    const editResults = await Promise.all(edits.map((e) => generateChatPrompt(e)));
+    const editResults = await Promise.all(
+      edits.map((e) => generateChatPrompt(e)),
+    );
     edits.forEach((e, i) =>
       out.push(`**${e}**\n\n\`\`\`\n${editResults[i].response}\n\`\`\`\n`),
     );
@@ -104,6 +137,9 @@ describe('prompt evals', () => {
       if (!r.valid_prompt) continue;
       expect(r.response, c.name).not.toMatch(/category:/i);
       if (c.expectHeadline) expect(r.headline, c.name).toBe(c.expectHeadline);
+      if (c.expectTagline) {
+        expect(r.response, c.name).toContain(`tag line "${c.expectTagline}"`);
+      }
       if (c.name.startsWith('quoted topic')) {
         expect(r.headline, c.name).not.toMatch(/priniciples|lets design/i);
       }
@@ -112,6 +148,5 @@ describe('prompt evals', () => {
       }
     }
     for (const r of editResults) expect(r.valid_prompt).toBe(true);
-
   });
 });

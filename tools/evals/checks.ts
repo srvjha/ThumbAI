@@ -4,10 +4,14 @@
  * reason when it fails.
  */
 
-import { explicitText, inventedWords } from '@/server/prompts/textOrigin';
+import {
+  explicitTexts,
+  inventedWords,
+  sameText,
+} from '@/server/prompts/textOrigin';
 
 export {
-  explicitText,
+  explicitTexts,
   inventedWords,
   tokens,
   fromRequest,
@@ -22,6 +26,8 @@ export interface CheckInput {
   hasPhoto: boolean;
   /** The user asked not to appear. */
   faceNone: boolean;
+  /** Blog briefs are articles: a quote in one is not text for the cover. */
+  kind?: 'youtube' | 'blog';
 }
 
 export type CheckResult = { name: string; failure: string | null };
@@ -63,7 +69,9 @@ export const runChecks = (c: CheckInput): CheckResult[] => {
   const headline = c.headline?.trim() || null;
   const tagline = quotedTagline(c.prompt);
   const scene = scenePart(c.prompt);
-  const given = explicitText(c.request);
+  const given = c.kind === 'blog' ? [] : explicitTexts(c.request);
+  const wasGiven = (text: string) => given.some((g) => sameText(g, text));
+  const missing = given.filter((g) => count(c.prompt, g) === 0);
   const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
   const check = (
@@ -81,30 +89,36 @@ export const runChecks = (c: CheckInput): CheckResult[] => {
     ),
     check(
       'explicit-text-exact',
-      given !== null &&
-        headline !== given &&
-        `user gave "${given}", headline is ${headline ? `"${headline}"` : 'none'}`,
+      missing.length > 0 &&
+        `user gave ${missing.map((m) => `"${m}"`).join(', ')}, not on the image`,
     ),
     check(
       'headline-from-request',
       headline !== null &&
-        given === null &&
+        !wasGiven(headline) &&
         inventedWords(headline, c.request).length > 0 &&
         `invented: ${inventedWords(headline, c.request).join(', ')}`,
     ),
     check(
       'headline-length',
-      headline !== null && words(headline) > 5 && `${words(headline)} words`,
+      headline !== null &&
+        !wasGiven(headline) &&
+        words(headline) > 5 &&
+        `${words(headline)} words`,
     ),
     check(
       'tagline-from-request',
       tagline !== null &&
+        !wasGiven(tagline) &&
         inventedWords(tagline, c.request).length > 0 &&
         `invented: ${inventedWords(tagline, c.request).join(', ')}`,
     ),
     check(
       'tagline-length',
-      tagline !== null && words(tagline) > 4 && `${words(tagline)} words`,
+      tagline !== null &&
+        !wasGiven(tagline) &&
+        words(tagline) > 4 &&
+        `${words(tagline)} words`,
     ),
     check(
       'headline-quoted-once',
@@ -124,11 +138,19 @@ export const runChecks = (c: CheckInput): CheckResult[] => {
         (!/[\p{L}\p{N}]/u.test(tagline) || /\bnull\b/i.test(tagline)) &&
         `tag line is "${tagline}"`,
     ),
+    // Told to draw a line it has no words for, the image model invents them.
+    check(
+      'no-dangling-text',
+      (!tagline && c.prompt.match(/tag[ -]?line|sub-?title/i)?.[0]) ||
+        (!headline && c.prompt.match(/headline/i)?.[0])
+        ? 'mentions lettering it gives no words for'
+        : null,
+    ),
     // The image model renders quoted words, so a quote in the scene is a
     // second copy of the lettering.
     check(
       'text-not-in-scene',
-      [headline, tagline].some((t) => t && quotes(scene, t)) &&
+      [headline, tagline, ...given].some((t) => t && quotes(scene, t)) &&
         'scene quotes the lettering',
     ),
     check(

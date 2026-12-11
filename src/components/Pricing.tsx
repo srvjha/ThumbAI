@@ -68,12 +68,20 @@ export const PricingCard = ({
         <span className='font-mono text-5xl font-medium tracking-tight tabular-nums'>
           {plan.credits}
         </span>
-        <span className='text-sm text-muted-foreground'>credits</span>
+        <span className='text-sm text-muted-foreground'>
+          {plan.credits === 1 ? 'credit' : 'credits'}
+        </span>
       </div>
       <p className='mt-1 text-xs text-muted-foreground'>
-        ≈ <span className='font-mono tabular-nums'>{buys.drafts}</span> draft or{' '}
-        <span className='font-mono tabular-nums'>{buys.quality}</span> quality
-        thumbnails
+        {plan.level === 'free' ? (
+          '= one thumbnail'
+        ) : (
+          <>
+            ≈ <span className='font-mono tabular-nums'>{buys.quality}</span>{' '}
+            quality thumbnails or{' '}
+            <span className='font-mono tabular-nums'>{buys.drafts}</span> drafts
+          </>
+        )}
       </p>
 
       <div className='mt-5 border-t pt-4'>
