@@ -19,7 +19,9 @@ import type { AspectRatio } from '@/config/models';
 import type { PlanLevel } from '@/config/plans';
 import type { ImageData } from '@/components/shared/imageUtils';
 import type { GenerationItem } from '@/components/dashboard/types';
-import { composePrompt } from '../presets';
+import { composePrompt, composeVideoPrompt } from '../presets';
+import { MAX_VIDEO_NOTE_CHARS, findYoutubeLink } from '@/utils/youtube';
+import type { VideoBrief, VideoIdea } from '@/types/video';
 import { modeById, type StudioMode } from '../modes';
 import type {
   Attachment,
@@ -27,6 +29,7 @@ import type {
   GenerationRequest,
   StyleAnswers,
   Turn,
+  VideoTurn,
 } from './types';
 
 const uid = () => crypto.randomUUID();
@@ -83,6 +86,11 @@ export const sendBlocker = (
   target: ImageData | null,
 ): string | null => {
   const trimmed = text.trim();
+  if (findYoutubeLink(trimmed)) {
+    return mode === 'blog'
+      ? 'That’s a video link. Paste it in the Text tab.'
+      : null;
+  }
   if (target) return trimmed ? null : 'Describe the change you want.';
   if (mode === 'blog') {
     return isUrl(trimmed) ? null : 'Paste the full URL of a blog post.';
@@ -205,7 +213,8 @@ export const useStudioChat = (mode: StudioMode) => {
     (t) =>
       (t.role === 'generation' &&
         (t.phase === 'writing' || t.phase === 'rendering')) ||
-      (t.role === 'questions' && t.state === 'asking'),
+      (t.role === 'questions' && t.state === 'asking') ||
+      (t.role === 'video' && (t.state === 'reading' || t.state === 'choosing')),
   );
 
   const patch = useCallback(
@@ -401,12 +410,79 @@ export const useStudioChat = (mode: StudioMode) => {
     ],
   );
 
+  const patchVideo = useCallback(
+    (id: string, next: Partial<VideoTurn>) =>
+      setTurns((prev) =>
+        prev.map((t) =>
+          // A dismissed video stays dismissed when its reading lands late.
+          t.id === id && t.role === 'video' && t.state !== 'dismissed'
+            ? { ...t, ...next }
+            : t,
+        ),
+      ),
+    [],
+  );
+
+  /** Reads a video, or the script the user pasted for it. */
+  const readVideo = useCallback(
+    async (turn: VideoTurn, script?: string) => {
+      patchVideo(turn.id, { state: 'reading' });
+      try {
+        const res = await axios.post<{ data: VideoBrief }>('/api/video', {
+          url: turn.url,
+          note: turn.note || undefined,
+          script,
+        });
+        patchVideo(turn.id, { state: 'choosing', brief: res.data.data });
+      } catch (err) {
+        patchVideo(turn.id, {
+          state: 'choosing',
+          brief: {
+            title: '',
+            channel: '',
+            frames: [],
+            ...turn.brief,
+            summary: '',
+            ideas: [],
+            problem: errorMessage(err),
+          },
+        });
+      }
+    },
+    [patchVideo],
+  );
+
   const send = useCallback(
     (
       text: string,
       attachments: Attachment[],
       options: { target?: ImageData | null } = {},
     ) => {
+      const link = options.target ? null : findYoutubeLink(text);
+      if (link) {
+        if (account?.credits !== undefined && account.credits < 1) {
+          toast.error('You need at least 1 credit to make a thumbnail.');
+          return;
+        }
+        const turn: VideoTurn = {
+          id: uid(),
+          role: 'video',
+          state: 'reading',
+          url: `https://www.youtube.com/watch?v=${link.id}`,
+          note: link.note.slice(0, MAX_VIDEO_NOTE_CHARS),
+          attachments,
+          settings,
+        };
+        setTurns((prev) => [
+          ...prev,
+          { id: uid(), role: 'user', text: text.trim(), attachments },
+          turn,
+        ]);
+        setPickedTarget(null);
+        void readVideo(turn);
+        return;
+      }
+
       const editTarget = options.target === undefined ? target : options.target;
       const request: GenerationRequest = {
         text: text.trim(),
@@ -435,7 +511,51 @@ export const useStudioChat = (mode: StudioMode) => {
       }
       void run(request);
     },
-    [run, settings, target],
+    [run, readVideo, settings, target, account?.credits],
+  );
+
+  /** Sends the pasted script for a video that couldn't be read. */
+  const sendScript = useCallback(
+    (id: string, script: string) => {
+      const turn = turnsRef.current.find((t) => t.id === id);
+      if (turn?.role === 'video') void readVideo(turn, script);
+    },
+    [readVideo],
+  );
+
+  const dismissVideo = useCallback(
+    (id: string) => patchVideo(id, { state: 'dismissed' }),
+    [patchVideo],
+  );
+
+  /**
+   * The picked idea, plus a photo of the user when they want to be in it,
+   * moves on to the style questions and then generates.
+   */
+  const chooseIdea = useCallback(
+    (id: string, idea: VideoIdea, photos: Attachment[]) => {
+      const turn = turnsRef.current.find((t) => t.id === id);
+      if (turn?.role !== 'video' || turn.state !== 'choosing' || !turn.brief) {
+        return;
+      }
+      const request: GenerationRequest = {
+        text: composeVideoPrompt({
+          brief: turn.brief,
+          idea,
+          note: turn.note,
+          withFace: photos.length > 0,
+          ownText: turn.settings.overlayText.trim().length > 0,
+        }),
+        attachments: photos,
+        settings: turn.settings,
+      };
+      patchVideo(id, { state: 'done', picked: idea.hook });
+      setTurns((prev) => [
+        ...prev,
+        { id: uid(), role: 'questions', state: 'asking', request },
+      ]);
+    },
+    [patchVideo],
   );
 
   /** Answers (or null to skip) for the questions turn, then generate. */
@@ -552,6 +672,9 @@ export const useStudioChat = (mode: StudioMode) => {
     level,
     send,
     answerQuestions,
+    sendScript,
+    dismissVideo,
+    chooseIdea,
     rerun,
     cancel,
     rate,

@@ -27,7 +27,7 @@ const PROCESSORS = [
   },
   {
     name: 'Fal',
-    role: 'Runs the image models (including OpenAI and Google models) and stores uploaded photos and generated images.',
+    role: 'Runs the image models (including OpenAI and Google models) and stores uploaded photos and generated images. When you paste a YouTube link, it also runs the Google model that watches the public video.',
   },
   {
     name: 'OpenAI',
@@ -100,8 +100,8 @@ export default function PrivacyPage() {
             them.
           </li>
           <li>
-            To check that generations match what was asked for. The ThumbAI
-            team may read your prompts and look at the results to find and fix
+            To check that generations match what was asked for. The ThumbAI team
+            may read your prompts and look at the results to find and fix
             quality problems.
           </li>
           <li>To answer you when you contact us.</li>

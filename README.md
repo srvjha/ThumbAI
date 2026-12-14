@@ -48,6 +48,19 @@ To give Creator Pro the detailed mode, change `standard.thinking` to `'high'`.
 Prompt authoring runs on `PROMPT_MODEL` in the same file, overridable with
 `OPENAI_PROMPT_MODEL`.
 
+## Thumbnails from a YouTube link
+
+Pasting a link in the studio's Text tab calls `POST /api/video`
+(`src/server/videoBrief.ts`): a Gemini model on fal watches the public video and
+takes notes, then the prompt model turns them into three ideas. The user picks
+one, says whether they want their face in it (an upload or a still from the
+video), answers the style questions and generates as usual.
+
+YouTube refuses transcripts to servers, so private or unreadable videos fall
+back to a pasted script. Reading a video takes no credits and is capped per user
+in `src/server/rateLimit.ts`. `VIDEO_MODEL` swaps the model; it has to be a
+Gemini one, since only those accept YouTube links.
+
 ## Getting started
 
 ```bash

@@ -30,6 +30,12 @@ const POLICIES = {
     { limit: 200, windowMs: DAY },
   ],
   upload: [{ limit: 30, windowMs: MINUTE }],
+  // Reading a YouTube video takes no credits, so this bounds what it costs.
+  video: [
+    { limit: 5, windowMs: MINUTE },
+    { limit: 20, windowMs: DAY },
+  ],
+  freeVideo: [{ limit: 3, windowMs: 30 * DAY }],
   // The page-view beacon is public; this bounds what one client can write.
   track: [{ limit: 60, windowMs: MINUTE }],
 } as const satisfies Record<string, { limit: number; windowMs: number }[]>;
@@ -99,9 +105,11 @@ export const enforceRateLimit = async (
       Math.ceil((reset.getTime() - Date.now()) / 1000),
     );
     throw new RateLimitError(
-      windowMs === DAY
-        ? `Daily limit of ${limit} reached. Try again tomorrow.`
-        : `Too many requests. Try again in ${retryAfter}s.`,
+      windowMs > DAY
+        ? `You have read ${limit} videos on the free plan. Describe the video instead, or pick a pack to read more.`
+        : windowMs === DAY
+          ? `Daily limit of ${limit} reached. Try again tomorrow.`
+          : `Too many requests. Try again in ${retryAfter}s.`,
       retryAfter,
     );
   });
