@@ -45,7 +45,7 @@ export const upsertUserFromClerk = async (data: UserJSON) => {
  *
  * The row stays: orders and the credit ledger reference it, and payment
  * records must be kept for tax and dispute purposes. Personal fields are
- * cleared. The normalized email in SignupCreditAttempt is kept, solely so
+ * cleared and their studio chats are deleted. The normalized email in SignupCreditAttempt is kept, solely so
  * re-registering the same address can't claim free credits again.
  */
 export const softDeleteUser = async (clerkId: string) => {
@@ -55,6 +55,7 @@ export const softDeleteUser = async (clerkId: string) => {
   });
   if (!user || user.deleted_at) return;
 
+  await db.chat.deleteMany({ where: { user_id: user.id } });
   await db.user.update({
     where: { id: user.id },
     data: {

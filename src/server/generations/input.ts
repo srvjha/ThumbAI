@@ -28,6 +28,10 @@ export const parseWorkflow = (value: unknown): MODEL | undefined => {
   throw new ApiError('Unknown workflow', 400);
 };
 
+/** The studio's chat turn id, or null when a caller sends none. */
+export const parseTurnId = (value: unknown): string | null =>
+  typeof value === 'string' && /^[\w-]{1,64}$/.test(value) ? value : null;
+
 export const assertPromptLength = (prompt: string): void => {
   if (prompt.length > MAX_PROMPT_CHARS) {
     throw new ApiError(

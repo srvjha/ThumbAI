@@ -62,7 +62,7 @@ export default function PrivacyPage() {
           <li>
             <strong>What you create.</strong> Your prompts, the photos you
             upload, blog URLs you give us (we fetch and read that page to design
-            the cover), the generated images, and your chat edits.
+            the cover), the generated images, and your studio chats.
           </li>
           <li>
             <strong>Purchases.</strong> Which pack you bought, the amount,

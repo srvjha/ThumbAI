@@ -47,14 +47,17 @@ export const parsePreferences = (
 
   const pick = (q: StudioQuestion) => {
     const value = answers[q.id];
-    const first = Array.isArray(value) ? value[0] : value;
-    return q.options.find((o) => o.value === first);
+    const values = Array.isArray(value) ? value : [value];
+    return q.options.filter((o) =>
+      q.multiple ? values.includes(o.value) : o.value === values[0],
+    );
   };
 
   const prefs: Preferences = { face: 'keep', lines: [] };
 
   for (const q of questions) {
-    const option = pick(q);
+    const picked = pick(q);
+    const option = picked[0];
     if (!option) continue;
 
     if (q.id === 'category' || q.id === 'blogType') {
@@ -73,7 +76,10 @@ export const parsePreferences = (
     }
 
     if (!STRUCTURED.has(q.id)) {
-      prefs.lines.push(`${q.title} ${option.label} (${option.description})`);
+      const labels = picked.map((o) => `${o.label} (${o.description})`);
+      prefs.lines.push(
+        `${q.title} ${labels.join(' and ')}${labels.length > 1 ? '. Serve all of these together in one design.' : ''}`,
+      );
     }
   }
 

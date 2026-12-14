@@ -1,8 +1,8 @@
 import { AppShell } from '@/components/app/AppShell';
 import { getSidebarDefaults } from '@/components/app/sidebar-defaults';
 
-// Studio routes open collapsed so the canvas gets the room;
-// the saved sidebar cookie still wins.
+// The sidebar, with the saved chats, opens by default; the saved sidebar
+// cookie still wins.
 export default async function StudioLayout({
   children,
 }: {
