@@ -101,6 +101,25 @@ describe('createVideoBrief', () => {
     expect(parse).not.toHaveBeenCalled();
   });
 
+  it('reads the title from the page when embedding is turned off', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) =>
+        String(input).includes('/watch?v=') && !String(input).includes('oembed')
+          ? new Response(
+              '<meta property="og:title" content="Salt &amp; Smoke"><link itemprop="name" content="Tempo">',
+            )
+          : new Response(null, { status: 401 }),
+      ),
+    );
+    const user = await createUser({ credits: 1 });
+    expect(await createVideoBrief(user, { url })).toMatchObject({
+      title: 'Salt & Smoke',
+      channel: 'Tempo',
+      problem: null,
+    });
+  });
+
   it('never pays to watch a private video, and works from its script', async () => {
     youtube(403);
     const user = await createUser({ credits: 1 });

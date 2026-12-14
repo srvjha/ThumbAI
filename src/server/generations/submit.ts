@@ -30,6 +30,7 @@ import {
   assertChoicesSize,
   assertImageUrls,
   assertPromptLength,
+  parseTurnId,
   parseWorkflow,
 } from '@/server/generations/input';
 import { generateThumbnailPrompt } from '@/server/prompts/thumbnailPrompt';
@@ -356,6 +357,7 @@ export const submitGeneration = async (
       model_endpoint: model.endpointId,
       model_tier: resolvedTier === 'quality' ? TIER.QUALITY : TIER.DRAFT,
       seed: usedSeed ?? null,
+      turn_id: parseTurnId(body.turnId),
     },
   );
 
@@ -491,6 +493,7 @@ export const submitEdit = async (
         workflow || (mode === 'chat' ? 'TEXT_TO_IMAGE' : 'IMAGE_TO_IMAGE'),
       model_endpoint: model.endpointId,
       seed: usedSeed ?? null,
+      turn_id: parseTurnId(body.turnId),
     },
   );
 

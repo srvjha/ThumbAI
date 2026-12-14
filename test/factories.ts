@@ -13,6 +13,7 @@ export const resetDb = async () => {
     db.signupCreditAttempt.deleteMany(),
     db.rateLimitCounter.deleteMany(),
     db.thumbnail.deleteMany(),
+    db.chat.deleteMany(),
     db.order.deleteMany(),
     db.user.deleteMany(),
   ]);

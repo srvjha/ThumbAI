@@ -56,7 +56,7 @@ export interface VideoTurn {
   attachments: Attachment[];
   settings: ChatSettings;
   brief?: VideoBrief;
-  /** The hook that was picked. */
+  /** The words picked for the thumbnail. */
   picked?: string;
 }
 

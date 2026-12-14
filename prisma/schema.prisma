@@ -38,6 +38,7 @@ model User {
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
   Thumbnail           Thumbnail[]
+  Chat                Chat[]
   Order               Order[]
   CreditTransaction   CreditTransaction[]
   SignupCreditAttempt SignupCreditAttempt?
@@ -74,6 +75,9 @@ model Thumbnail {
   // The seed actually sent, when the endpoint honours one. Recorded so a
   // generation can be reproduced or re-rolled as a deliberate variation.
   seed               Int?
+  /// The studio chat turn that asked for it, so a chat reopened while the
+  /// image was still being made can find it again.
+  turn_id            String?
   /// Why it failed, when it did: the provider's error or our own.
   error              String?
   /// When the images landed. With createdAt, the end-to-end latency.
@@ -90,6 +94,25 @@ model Thumbnail {
   // user and order or range by time.
   @@index([user_id, createdAt])
   @@index([createdAt])
+}
+
+/// A studio conversation. The browser owns its shape (Turn[] in
+/// components/studio/chat/types.ts); the server stores it as it comes.
+model Chat {
+  id        String   @id
+  user_id   String
+  /// The studio tab it belongs to: text, image or blog.
+  mode      String
+  title     String
+  /// Set when the user picked the title, so saving stops replacing it.
+  renamed   Boolean  @default(false)
+  turns     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@index([user_id, updatedAt])
 }
 
 /// Every step of a generation, in order: the admin log. Written best-effort;

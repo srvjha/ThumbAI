@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { findYoutubeLink, youtubeId } from './youtube';
-import { composeVideoPrompt } from '@/components/studio/presets';
+import {
+  composePrompt,
+  composeVideoPrompt,
+  thumbnailWords,
+} from '@/components/studio/presets';
 import { fieldText } from '@/server/prompts/textOrigin';
 
 const ID = 'ew-ME0eQoDU';
@@ -40,19 +44,16 @@ describe('composeVideoPrompt', () => {
     withFace: false,
   };
 
-  it('fixes the hook as the text on the thumbnail', () => {
-    const prompt = composeVideoPrompt({ ...picked, ownText: false });
-    expect(fieldText(prompt)).toBe('30 DAYS LATER');
+  it('draws the picked words, quotes and all, as the thumbnail text', () => {
+    const words = thumbnailWords('Why  "Netflix" won');
+    const prompt = composePrompt(composeVideoPrompt(picked), words);
+    expect(fieldText(prompt)).toBe('Why ‘Netflix’ won');
     expect(prompt).not.toContain('attached photo');
   });
 
-  it('leaves the hook out when the user set their own text', () => {
-    const prompt = composeVideoPrompt({
-      ...picked,
-      withFace: true,
-      ownText: true,
-    });
-    expect(fieldText(prompt)).toBeNull();
-    expect(prompt).toContain('Show me, the person in the attached photo');
+  it('asks for the user when they picked a photo', () => {
+    expect(composeVideoPrompt({ ...picked, withFace: true })).toContain(
+      'Show me, the person in the attached photo',
+    );
   });
 });

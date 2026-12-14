@@ -35,6 +35,8 @@ const POLICIES = {
     { limit: 5, windowMs: MINUTE },
     { limit: 20, windowMs: DAY },
   ],
+  // The studio saves the open chat as it changes.
+  chat: [{ limit: 90, windowMs: MINUTE }],
   freeVideo: [{ limit: 3, windowMs: 30 * DAY }],
   // The page-view beacon is public; this bounds what one client can write.
   track: [{ limit: 60, windowMs: MINUTE }],

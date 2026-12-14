@@ -86,21 +86,30 @@ export const composePrompt = (
 };
 
 /**
- * A picked video idea as a prompt. The hook goes on its own line because that
- * line is drawn word for word; text typed in the settings replaces it.
+ * Words ready for the thumbnail's text line. A double quote would end the
+ * quoted text early, so it becomes a single one.
+ */
+export const thumbnailWords = (text: string) =>
+  text
+    .replace(/["“”„«»]([^"“”„«»]*)["“”„«»]/g, '‘$1’')
+    .replace(/["“”„«»]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * A picked video idea as a prompt. The words on the thumbnail aren't in it:
+ * they travel as the request's overlay text, which composePrompt adds.
  */
 export const composeVideoPrompt = ({
   brief,
   idea,
   note,
   withFace,
-  ownText,
 }: {
   brief: Pick<VideoBrief, 'title' | 'summary'>;
   idea: VideoIdea;
   note: string;
   withFace: boolean;
-  ownText: boolean;
 }) =>
   [
     brief.title && `YouTube video: ${brief.title}`,
@@ -108,7 +117,6 @@ export const composeVideoPrompt = ({
     `Thumbnail idea: ${idea.concept}`,
     note && `Also: ${note}`,
     withFace && 'Show me, the person in the attached photo, as the presenter.',
-    !ownText && `Text on the thumbnail: "${idea.hook}"`,
   ]
     .filter(Boolean)
     .join('\n');
