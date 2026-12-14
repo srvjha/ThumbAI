@@ -7,9 +7,10 @@ export type BlogQuestionnaireData = {
 };
 
 /**
- * A question shown in the studio before generating. One option per question:
- * several picks per question used to reach the prompt as contradictions
- * ("vibrant" and "minimal" at once).
+ * A question shown in the studio before generating. `multiple` is for
+ * answers that can be true together (two audiences, a face and an object).
+ * The rest take one, as several would contradict each other in the prompt
+ * ("vibrant" and "minimal", left and right).
  *
  * `when` limits a question to requests with (or without) an attached photo:
  * how the user's own face is treated only makes sense when there is one.
@@ -18,6 +19,7 @@ export type StudioQuestion = {
   id: string;
   title: string;
   when?: 'photo' | 'no-photo';
+  multiple?: boolean;
   options: { value: string; label: string; description: string }[];
 };
 
@@ -209,6 +211,7 @@ export const youtubeQuestionarie: StudioQuestion[] = [
   {
     id: 'thumbnailStyle',
     title: 'What should carry the thumbnail?',
+    multiple: true,
     options: [
       {
         value: 'face',
@@ -235,6 +238,7 @@ export const youtubeQuestionarie: StudioQuestion[] = [
   {
     id: 'audience',
     title: 'Who is your target audience?',
+    multiple: true,
     options: [
       {
         value: 'teens',
@@ -300,6 +304,7 @@ export const blogQuestionarie: StudioQuestion[] = [
   {
     id: 'audience',
     title: 'Who is your primary audience?',
+    multiple: true,
     options: [
       {
         value: 'beginners',
@@ -326,6 +331,7 @@ export const blogQuestionarie: StudioQuestion[] = [
   {
     id: 'tone',
     title: 'What tone should your blog thumbnail convey?',
+    multiple: true,
     options: [
       {
         value: 'professional',
@@ -352,6 +358,7 @@ export const blogQuestionarie: StudioQuestion[] = [
   {
     id: 'thumbnailStyle',
     title: 'What thumbnail style do you prefer?',
+    multiple: true,
     options: [
       {
         value: 'text',

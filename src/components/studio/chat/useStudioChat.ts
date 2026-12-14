@@ -23,6 +23,8 @@ import { composePrompt, composeVideoPrompt } from '../presets';
 import { MAX_VIDEO_NOTE_CHARS, findYoutubeLink } from '@/utils/youtube';
 import type { VideoBrief, VideoIdea } from '@/types/video';
 import { modeById, type StudioMode } from '../modes';
+import { fromStored } from './stored';
+import { useSavedChat } from './useSavedChat';
 import type {
   Attachment,
   ChatSettings,
@@ -129,6 +131,59 @@ const EDIT_SUGGESTIONS = [
   'Try a warmer, brighter colour palette',
 ];
 
+/** One upload per photo, however many requests and chats use it. */
+const uploads = new WeakMap<Attachment, Promise<string>>();
+
+const uploadAttachment = (a: Attachment): Promise<string> => {
+  if (a.url) return Promise.resolve(a.url);
+  const running =
+    uploads.get(a) ??
+    uploadFile(a.file as File).then(
+      (url) => {
+        a.url = url;
+        return url;
+      },
+      (err) => {
+        // Forgotten, so that the next request tries again.
+        uploads.delete(a);
+        throw err;
+      },
+    );
+  uploads.set(a, running);
+  return running;
+};
+
+const uploadAttachments = (attachments: Attachment[]) =>
+  Promise.all(attachments.map(uploadAttachment));
+
+/** How long a generation may take to show up after its turn started. */
+const APPEAR_TIMEOUT_MS = 90_000;
+
+/**
+ * The generations a turn asked for, found by the turn's id. A request that
+ * was cut off by a reload still runs on the server and turns up here.
+ */
+const findGenerations = async (
+  turn: Extract<Turn, { role: 'generation' }>,
+  signal: AbortSignal,
+): Promise<GenerationItem[]> => {
+  for (;;) {
+    const res = await axios.get('/api/me/generations', {
+      params: { turn: turn.id },
+    });
+    const items: GenerationItem[] = res.data.data.items;
+    const waited = Date.now() - turn.startedAt;
+    if (
+      signal.aborted ||
+      items.length >= turn.ratios.length ||
+      waited > APPEAR_TIMEOUT_MS
+    ) {
+      return items;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+  }
+};
+
 const isAbort = (err: unknown) =>
   err instanceof DOMException && err.name === 'AbortError';
 
@@ -162,6 +217,7 @@ export const useStudioChat = (mode: StudioMode) => {
   const [followLatest, setFollowLatest] = useState(true);
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
+  const { chatId, switchTo, showInUrl } = useSavedChat(mode, turns);
   // In-flight runs by turn id, so Cancel can stop the wait and the jobs.
   const jobs = useRef(
     new Map<string, { controller: AbortController; ids: string[] }>(),
@@ -227,21 +283,23 @@ export const useStudioChat = (mode: StudioMode) => {
     [],
   );
 
-  /** Uploads local files once and keeps the URL for re-runs. */
-  const resolveAttachments = async (attachments: Attachment[]) =>
-    Promise.all(
-      attachments.map(async (a) => {
-        if (a.url) return a.url;
-        const url = await uploadFile(a.file as File);
-        a.url = url;
-        return url;
-      }),
-    );
+  /**
+   * Uploads photos as soon as they are sent, so the saved chat has them. A
+   * failure is left for the run to report: it tries again.
+   */
+  const uploadEarly = useCallback((attachments: Attachment[]) => {
+    if (attachments.every((a) => a.url)) return;
+    uploadAttachments(attachments)
+      // The URL lands on the attachment itself; a new array triggers a save.
+      .then(() => setTurns((prev) => [...prev]))
+      .catch(() => {});
+  }, []);
 
   const submitOne = async (
     request: GenerationRequest,
     aspectRatio: string,
     referenceUrls: string[],
+    turnId: string,
   ) => {
     const { settings: s, answers, target: edit, text } = request;
     const style = answers
@@ -250,6 +308,7 @@ export const useStudioChat = (mode: StudioMode) => {
 
     if (edit) {
       return axios.post('/api/edit', {
+        turnId,
         mode: 'chat',
         prompt: text,
         numImages: 1,
@@ -262,6 +321,7 @@ export const useStudioChat = (mode: StudioMode) => {
     }
     if (referenceUrls.length > 0) {
       return axios.post('/api/edit', {
+        turnId,
         mode: 'normal',
         prompt: composePrompt(text, s.overlayText, s.stylePreset),
         numImages: s.numImages,
@@ -275,6 +335,7 @@ export const useStudioChat = (mode: StudioMode) => {
     }
     if (mode === 'blog') {
       return axios.post('/api/generate', {
+        turnId,
         blogUrl: text.trim(),
         numImages: s.numImages,
         outputFormat: s.outputFormat,
@@ -286,6 +347,7 @@ export const useStudioChat = (mode: StudioMode) => {
       });
     }
     return axios.post('/api/generate', {
+      turnId,
       prompt: composePrompt(text, s.overlayText, s.stylePreset),
       numImages: s.numImages,
       outputFormat: s.outputFormat,
@@ -335,11 +397,16 @@ export const useStudioChat = (mode: StudioMode) => {
       ]);
 
       try {
-        const referenceUrls = await resolveAttachments(request.attachments);
+        const referenceUrls = await uploadAttachments(request.attachments);
         // Each format is its own job; run them side by side.
         const perRatio = await Promise.all(
           ratios.map(async (aspectRatio) => {
-            const res = await submitOne(request, aspectRatio, referenceUrls);
+            const res = await submitOne(
+              request,
+              aspectRatio,
+              referenceUrls,
+              id,
+            );
             const data = res.data.data;
             if (!data.valid_prompt) {
               throw new Error(data.response ?? 'Invalid prompt');
@@ -379,9 +446,12 @@ export const useStudioChat = (mode: StudioMode) => {
         const images = perRatio.flat();
         if (images.length === 0) throw new Error('No images came back.');
         patch(id, { phase: 'done', images, finishedAt: Date.now() });
-        // A fresh result becomes the default thing follow-ups edit.
-        setPickedTarget(null);
-        setFollowLatest(true);
+        // A fresh result becomes the default thing follow-ups edit, unless
+        // another chat was opened in the meantime.
+        if (turnsRef.current.some((t) => t.id === id)) {
+          setPickedTarget(null);
+          setFollowLatest(true);
+        }
       } catch (err) {
         // cancel() has already marked the turn.
         if (signal.aborted || isAbort(err)) return;
@@ -397,7 +467,7 @@ export const useStudioChat = (mode: StudioMode) => {
         queryClient.invalidateQueries({ queryKey: ['me', 'generations'] });
       }
     },
-    // submitOne and resolveAttachments only read their arguments and mode.
+    // submitOne only reads its arguments and mode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       account?.credits,
@@ -479,6 +549,7 @@ export const useStudioChat = (mode: StudioMode) => {
           turn,
         ]);
         setPickedTarget(null);
+        uploadEarly(attachments);
         void readVideo(turn);
         return;
       }
@@ -501,6 +572,7 @@ export const useStudioChat = (mode: StudioMode) => {
         },
       ]);
       setPickedTarget(null);
+      uploadEarly(attachments);
 
       if (settings.guided && !editTarget) {
         setTurns((prev) => [
@@ -511,12 +583,12 @@ export const useStudioChat = (mode: StudioMode) => {
       }
       void run(request);
     },
-    [run, readVideo, settings, target, account?.credits],
+    [run, readVideo, uploadEarly, settings, target, account?.credits],
   );
 
-  /** Sends the pasted script for a video that couldn't be read. */
-  const sendScript = useCallback(
-    (id: string, script: string) => {
+  /** Reads a video again, or works from the script the user pasted for it. */
+  const retryVideo = useCallback(
+    (id: string, script?: string) => {
       const turn = turnsRef.current.find((t) => t.id === id);
       if (turn?.role === 'video') void readVideo(turn, script);
     },
@@ -533,7 +605,7 @@ export const useStudioChat = (mode: StudioMode) => {
    * moves on to the style questions and then generates.
    */
   const chooseIdea = useCallback(
-    (id: string, idea: VideoIdea, photos: Attachment[]) => {
+    (id: string, idea: VideoIdea, photos: Attachment[], words: string) => {
       const turn = turnsRef.current.find((t) => t.id === id);
       if (turn?.role !== 'video' || turn.state !== 'choosing' || !turn.brief) {
         return;
@@ -544,18 +616,18 @@ export const useStudioChat = (mode: StudioMode) => {
           idea,
           note: turn.note,
           withFace: photos.length > 0,
-          ownText: turn.settings.overlayText.trim().length > 0,
         }),
         attachments: photos,
-        settings: turn.settings,
+        settings: { ...turn.settings, overlayText: words },
       };
-      patchVideo(id, { state: 'done', picked: idea.hook });
+      uploadEarly(photos);
+      patchVideo(id, { state: 'done', picked: words });
       setTurns((prev) => [
         ...prev,
         { id: uid(), role: 'questions', state: 'asking', request },
       ]);
     },
-    [patchVideo],
+    [patchVideo, uploadEarly],
   );
 
   /** Answers (or null to skip) for the questions turn, then generate. */
@@ -621,46 +693,132 @@ export const useStudioChat = (mode: StudioMode) => {
     setFollowLatest(image !== null);
   }, []);
 
+  /** Shows these turns as the open chat; null makes it a new one. */
+  const show = useCallback(
+    (id: string | null, next: Turn[]) => {
+      switchTo(id, next);
+      setTurns(next);
+      setPickedTarget(null);
+      setFollowLatest(true);
+    },
+    [switchTo],
+  );
+
   const reset = useCallback(() => {
-    setTurns([]);
-    setPickedTarget(null);
-    setFollowLatest(true);
-  }, []);
+    show(null, []);
+    showInUrl(null);
+  }, [show, showInUrl]);
+
+  /** Picks up an image that was still being made when its chat was left. */
+  const resume = useCallback(
+    async (turn: Extract<Turn, { role: 'generation' }>) => {
+      if (jobs.current.has(turn.id)) return;
+      const job = { controller: new AbortController(), ids: [] as string[] };
+      const { signal } = job.controller;
+      jobs.current.set(turn.id, job);
+      try {
+        const items = await findGenerations(turn, signal);
+        if (signal.aborted) return;
+        if (items.length === 0) {
+          throw new Error(
+            'This was interrupted before it started. Your credits were not used.',
+          );
+        }
+        job.ids = items.map((item) => item.id);
+        patch(turn.id, { phase: 'rendering', generationIds: job.ids });
+        const images = await Promise.all(
+          items.map(async (item) => {
+            const urls = await waitForGeneration(queryClient, item.id, {
+              signal,
+            });
+            return urls.map((url) => ({
+              url,
+              aspectRatio: item.aspect_ratio ?? turn.ratios[0],
+            }));
+          }),
+        );
+        if (signal.aborted) return;
+        patch(turn.id, {
+          phase: 'done',
+          images: images.flat(),
+          finishedAt: Date.now(),
+        });
+      } catch (err) {
+        if (signal.aborted || isAbort(err)) return;
+        patch(turn.id, {
+          phase: 'failed',
+          error: errorMessage(err),
+          finishedAt: Date.now(),
+        });
+      } finally {
+        jobs.current.delete(turn.id);
+        refetchAccount();
+      }
+    },
+    [patch, queryClient, refetchAccount],
+  );
+
+  /** Opens a saved chat. Returns the tab it belongs to when not this one. */
+  const openChat = useCallback(
+    async (id: string, isCurrent: () => boolean) => {
+      const res = await axios.get(`/api/me/chats/${id}`);
+      const saved: { mode: StudioMode; turns: Turn[] } = res.data.data;
+      if (saved.mode !== mode) return saved.mode;
+      if (!isCurrent()) return null;
+      const opened = fromStored(saved.turns);
+      show(id, opened);
+      for (const turn of opened) {
+        if (
+          turn.role === 'generation' &&
+          (turn.phase === 'writing' || turn.phase === 'rendering')
+        ) {
+          void resume(turn);
+        }
+      }
+      return null;
+    },
+    [mode, resume, show],
+  );
 
   /** Opens a past generation as the start of a conversation. */
-  const loadGeneration = useCallback((item: GenerationItem) => {
-    const ratio =
-      item.aspect_ratio && isAspectRatio(item.aspect_ratio)
-        ? item.aspect_ratio
-        : '16:9';
-    const images = item.image_url.map((url) => ({ url, aspectRatio: ratio }));
-    setTurns([
-      {
-        id: uid(),
-        role: 'user',
-        text: item.prompt?.trim() || 'Past generation',
-        attachments: [],
-      },
-      {
-        id: uid(),
-        role: 'generation',
-        phase: 'done',
-        ratios: [ratio],
-        images,
-        startedAt: Date.parse(item.createdAt) || Date.now(),
-        finishedAt: Date.parse(item.createdAt) || Date.now(),
-        request: {
-          text: item.prompt ?? '',
+  const loadGeneration = useCallback(
+    (item: GenerationItem) => {
+      const ratio =
+        item.aspect_ratio && isAspectRatio(item.aspect_ratio)
+          ? item.aspect_ratio
+          : '16:9';
+      const images = item.image_url.map((url) => ({ url, aspectRatio: ratio }));
+      // It isn't a saved chat until something is added to it.
+      if (chatId) showInUrl(null);
+      show(null, [
+        {
+          id: uid(),
+          role: 'user',
+          text: item.prompt?.trim() || 'Past generation',
           attachments: [],
-          settings: { ...DEFAULT_SETTINGS, aspectRatios: [ratio] },
         },
-      },
-    ]);
-    setPickedTarget(null);
-    setFollowLatest(true);
-  }, []);
+        {
+          id: uid(),
+          role: 'generation',
+          phase: 'done',
+          ratios: [ratio],
+          images,
+          startedAt: Date.parse(item.createdAt) || Date.now(),
+          finishedAt: Date.parse(item.createdAt) || Date.now(),
+          request: {
+            text: item.prompt ?? '',
+            attachments: [],
+            settings: { ...DEFAULT_SETTINGS, aspectRatios: [ratio] },
+          },
+        },
+      ]);
+    },
+    [show, showInUrl, chatId],
+  );
 
   return {
+    chatId,
+    openChat,
     turns,
     settings,
     setSettings,
@@ -672,7 +830,7 @@ export const useStudioChat = (mode: StudioMode) => {
     level,
     send,
     answerQuestions,
-    sendScript,
+    retryVideo,
     dismissVideo,
     chooseIdea,
     rerun,

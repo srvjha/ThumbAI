@@ -208,6 +208,20 @@ describe('submitGeneration', () => {
     },
   );
 
+  it('records the chat turn, so a reopened chat can find the image', async () => {
+    const user = await createUser({ credits: 5 });
+    const turns = async () =>
+      (await db.thumbnail.findMany({ where: { user_id: user.id } })).map(
+        (t) => t.turn_id,
+      );
+    await submitGeneration(user, { prompt: 'a cat', turnId: 'turn-1' });
+    expect(await turns()).toEqual(['turn-1']);
+
+    submit.mockResolvedValue({ request_id: 'req_2' });
+    await submitGeneration(user, { prompt: 'a cat', turnId: { a: 1 } });
+    expect((await turns()).sort()).toEqual([null, 'turn-1'].sort());
+  });
+
   it('gives a free account one thumbnail on the good model, then stops', async () => {
     const user = await createUser({ credits: FREE_PLAN.credits });
 

@@ -15,6 +15,7 @@ import {
   Type,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Sheet,
   SheetContent,
@@ -172,6 +173,45 @@ export const ChatStudio = ({ mode }: { mode: StudioMode }) => {
     title: string;
   } | null>(null);
 
+  // ?chat=<id>: the open conversation. The studio writes it there itself, so
+  // only an id that isn't open yet has to be fetched.
+  const chatParam = searchParams.get('chat');
+  const [openingId, setOpeningId] = useState(chatParam);
+  const { openChat, reset } = chat;
+  const openId = useRef(chat.chatId);
+  openId.current = chat.chatId;
+  const lastParam = useRef<string | null>(null);
+  useEffect(() => {
+    const previous = lastParam.current;
+    lastParam.current = chatParam;
+    if (chatParam === null) {
+      // The sidebar's studio link dropped the id: start a new chat.
+      if (previous !== null && openId.current === previous) reset();
+      setOpeningId(null);
+      return;
+    }
+    if (chatParam === openId.current) return;
+    let current = true;
+    setOpeningId(chatParam);
+    openChat(chatParam, () => current)
+      .then((other) => {
+        if (current && other) {
+          router.replace(`${modeById(other).href}?chat=${chatParam}`);
+        } else if (current) {
+          setOpeningId(null);
+        }
+      })
+      .catch(() => {
+        if (!current) return;
+        toast.error('Couldn’t open that chat.');
+        setOpeningId(null);
+        reset();
+      });
+    return () => {
+      current = false;
+    };
+  }, [chatParam, openChat, reset, router]);
+
   const empty = chat.turns.length === 0;
   const intro = INTRO[mode];
   const questionKind = mode === 'blog' ? 'blog' : 'youtube';
@@ -275,7 +315,6 @@ export const ChatStudio = ({ mode }: { mode: StudioMode }) => {
               variant='ghost'
               size='sm'
               onClick={chat.reset}
-              disabled={chat.busy}
               className='gap-1.5 text-muted-foreground hover:text-foreground'
             >
               <SquarePen className='size-4' />
@@ -302,7 +341,17 @@ export const ChatStudio = ({ mode }: { mode: StudioMode }) => {
       </div>
 
       <AnimatePresence mode='wait' initial={false}>
-        {empty ? (
+        {openingId ? (
+          <div
+            key='opening'
+            role='status'
+            aria-label='Opening chat'
+            className='mx-auto w-full max-w-[46rem] flex-1 space-y-8 px-4 pt-4'
+          >
+            <Skeleton className='ml-auto h-11 w-2/5 rounded-3xl' />
+            <Skeleton className='aspect-video w-full rounded-2xl' />
+          </div>
+        ) : empty ? (
           <motion.div
             key='empty'
             initial={{ opacity: 0 }}
@@ -361,10 +410,10 @@ export const ChatStudio = ({ mode }: { mode: StudioMode }) => {
                       <VideoCard
                         turn={turn}
                         level={chat.level}
-                        onChoose={(idea, photos) =>
-                          chat.chooseIdea(turn.id, idea, photos)
+                        onChoose={(idea, photos, words) =>
+                          chat.chooseIdea(turn.id, idea, photos, words)
                         }
-                        onScript={(script) => chat.sendScript(turn.id, script)}
+                        onRetry={(script) => chat.retryVideo(turn.id, script)}
                         onDismiss={() => chat.dismissVideo(turn.id)}
                       />
                     ) : turn.role === 'questions' ? (

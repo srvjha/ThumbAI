@@ -30,7 +30,8 @@ const STATUS_FILTERS: Record<string, Prisma.ThumbnailWhereInput> = {
  * GET /api/me/generations — the signed-in user's generations, newest first.
  *
  * Query: cursor (id of the last item seen), limit, workflow, status
- * (COMPLETED | FAILED | CANCELLED | PENDING), aspect_ratio, q (prompt search).
+ * (COMPLETED | FAILED | CANCELLED | PENDING), aspect_ratio, q (prompt search),
+ * turn (the studio chat turn that asked for it).
  */
 export const GET = async (req: NextRequest) => {
   try {
@@ -46,6 +47,7 @@ export const GET = async (req: NextRequest) => {
     const status = params.get('status');
     const aspectRatio = params.get('aspect_ratio');
     const q = params.get('q')?.trim();
+    const turn = params.get('turn');
 
     // Own keys only: a bare lookup also matched inherited names like
     // 'constructor'.
@@ -58,6 +60,7 @@ export const GET = async (req: NextRequest) => {
       user_id: user.id,
       ...(workflow ? { model_used: workflow } : {}),
       ...(status ? STATUS_FILTERS[status] : {}),
+      ...(turn ? { turn_id: turn } : {}),
       ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
       ...(q
         ? { user_prompt: { contains: q.slice(0, 200), mode: 'insensitive' } }

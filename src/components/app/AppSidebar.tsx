@@ -20,6 +20,7 @@ import {
 import { useAuth } from '@/hooks/user/auth';
 import { useOpenFlagCount } from '@/hooks/admin';
 import { Logo } from '@/components/brand/Logo';
+import { ChatList } from './ChatList';
 import { NavUser } from './NavUser';
 import {
   Sidebar,
@@ -35,7 +36,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 
 export type NavItem = {
   label: string;
@@ -193,6 +194,10 @@ export const AppSidebar = ({
 
       <SidebarContent className='overflow-x-hidden'>
         <NavGroup title='Studio' items={STUDIO_NAV} pathname={pathname} />
+        {/* Reads the address bar, which a static page has only in the browser. */}
+        <Suspense>
+          <ChatList enabled={!!data} />
+        </Suspense>
         <NavGroup title='Account' items={ACCOUNT_NAV} pathname={pathname} />
         {data?.role === 'ADMIN' ? <AdminGroup pathname={pathname} /> : null}
       </SidebarContent>

@@ -21,6 +21,28 @@ export class VideoReadError extends Error {}
 
 export const watchUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`;
 
+const decode = (html: string) =>
+  html
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+
+/** The title on the public watch page, or null when the page shows none. */
+const readPageTitle = async (id: string) => {
+  const html = await fetch(watchUrl(id), {
+    headers: { 'Accept-Language': 'en' },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  })
+    .then((res) => (res.ok ? res.text() : ''))
+    .catch(() => '');
+  const title = html.match(/<meta property="og:title" content="([^"]+)"/)?.[1];
+  if (!title) return null;
+  const channel = html.match(/<link itemprop="name" content="([^"]+)"/)?.[1];
+  return { title: decode(title), channel: decode(channel ?? '') };
+};
+
 const readTitle = async (id: string) => {
   const res = await fetch(
     `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watchUrl(id))}`,
@@ -29,6 +51,9 @@ const readTitle = async (id: string) => {
     throw new VideoReadError('YouTube didn’t answer.');
   });
   if (res.status === 401 || res.status === 403) {
+    // Public videos with embedding turned off are refused here too.
+    const page = await readPageTitle(id);
+    if (page) return page;
     throw new VideoReadError('That video is private or can’t be shared.');
   }
   if (!res.ok) throw new VideoReadError('I couldn’t find that video.');

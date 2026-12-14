@@ -53,8 +53,8 @@ const Summary = ({
 
 /**
  * The style questions, asked in the thread one at a time like a reply.
- * One option per question; picking it again clears it, and with none picked,
- * Next skips.
+ * Some take several answers (checkboxes), the rest one; picking an answer
+ * again clears it, and with none picked, Next skips.
  */
 export const QuestionCard = ({
   kind,
@@ -82,9 +82,10 @@ export const QuestionCard = ({
   const toggle = (value: string) =>
     setAnswers((prev) => {
       const current = prev[question.id] ?? [];
+      const rest = question.multiple ? current.filter((v) => v !== value) : [];
       return {
         ...prev,
-        [question.id]: current.includes(value) ? [] : [value],
+        [question.id]: current.includes(value) ? rest : [...rest, value],
       };
     });
 
@@ -124,7 +125,8 @@ export const QuestionCard = ({
           {question.title}
         </p>
         <p className='mt-0.5 text-xs text-muted-foreground'>
-          Question {step + 1} of {questions.length} · pick one
+          Question {step + 1} of {questions.length} ·{' '}
+          {question.multiple ? 'pick all that fit' : 'pick one'}
         </p>
         <div
           role='group'
@@ -137,7 +139,9 @@ export const QuestionCard = ({
               <button
                 key={option.value}
                 type='button'
-                aria-pressed={on}
+                {...(question.multiple
+                  ? { role: 'checkbox', 'aria-checked': on }
+                  : { 'aria-pressed': on })}
                 onClick={() => toggle(option.value)}
                 className={cn(
                   'flex items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors focus:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30',
@@ -148,13 +152,18 @@ export const QuestionCard = ({
               >
                 <span
                   className={cn(
-                    'mt-px flex size-5 shrink-0 items-center justify-center rounded-md border text-[11px] tabular-nums',
+                    'mt-px flex size-5 shrink-0 items-center justify-center border text-[11px] tabular-nums',
+                    question.multiple ? 'rounded-md' : 'rounded-full',
                     on
                       ? 'border-brand bg-brand text-brand-foreground'
                       : 'text-muted-foreground',
                   )}
                 >
-                  {on ? <Check className='size-3' strokeWidth={3} /> : i + 1}
+                  {on ? (
+                    <Check className='size-3' strokeWidth={3} />
+                  ) : question.multiple ? null : (
+                    i + 1
+                  )}
                 </span>
                 <span className='min-w-0'>
                   <span className='block text-sm font-medium'>
