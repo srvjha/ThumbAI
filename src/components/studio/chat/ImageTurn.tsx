@@ -35,6 +35,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { downloadImage, type ImageData } from '@/components/shared/imageUtils';
+import { imageExtension } from '@/components/dashboard/download';
 import { EXPORT_SIZES, exportImage } from '../ExportMenu';
 import { AutoTextarea } from '../controls';
 import { cn } from '@/lib/utils';
@@ -91,10 +92,12 @@ const shareImage = async (url: string) => {
 };
 
 const download = async (image: ImageData, format: string) => {
+  // The model may have written another format than the one asked for.
+  const extension = imageExtension(image.url, format).replace('jpeg', 'jpg');
   try {
     await downloadImage(
       image.url,
-      `thumbai-${image.aspectRatio.replace(':', 'x')}.${format === 'jpeg' ? 'jpg' : format}`,
+      `thumbai-${image.aspectRatio.replace(':', 'x')}.${extension}`,
     );
   } catch {
     toast.error('Download failed. Try again.');

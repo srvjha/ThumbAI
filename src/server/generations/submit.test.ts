@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db';
-import { EDIT_MODEL, PHOTO_MODEL, getTextToImageModel } from '@/config/models';
+import {
+  EDIT_MODEL,
+  FACE_MODEL,
+  PHOTO_MODEL,
+  getTextToImageModel,
+} from '@/config/models';
 import { submitEdit, submitGeneration } from '@/server/generations/submit';
 import { FREE_PLAN } from '@/config/plans';
 import { EDIT_SYSTEM_PROMPT } from '@/server/prompts/imageRules';
@@ -391,5 +396,67 @@ describe('submitEdit', () => {
       thinking_level: 'medium',
     });
     expect(await creditsOf(user.id)).toBe(5 - PHOTO_MODEL.creditsPerImage);
+  });
+
+  describe('a design with the person from the photo in it', () => {
+    const design = async (over: Record<string, unknown> = {}) => {
+      const user = await createUser({ credits: 5 });
+      await buy(user.id, 'business-elite');
+      thumbnailPrompt.mockResolvedValue({
+        ...validPrompt,
+        features_person: true,
+      });
+      const result = await submitEdit(user, {
+        mode: 'normal',
+        prompt: 'my React course, with me in it',
+        images_urls: ['https://fal.media/me.png'],
+        ...over,
+      });
+      const [endpoint, { input }] = submit.mock.calls[0];
+      return { user, result, endpoint, input };
+    };
+
+    it('runs on the model that keeps faces, at the photo price', async () => {
+      const { user, result, endpoint, input } = await design();
+      expect(endpoint).toBe(FACE_MODEL.endpointId);
+      expect(result).toMatchObject({
+        modelName: 'Seedream 5.5',
+        creditsCharged: PHOTO_MODEL.creditsPerImage,
+        seed: null,
+      });
+      expect(input).toEqual({
+        prompt: validPrompt.response,
+        image_urls: ['https://fal.media/me.png'],
+        image_size: { width: 2560, height: 1440 },
+        num_images: 1,
+        output_format: 'jpeg',
+      });
+      expect(await creditsOf(user.id)).toBe(5 - PHOTO_MODEL.creditsPerImage);
+    });
+
+    it('renders Shorts covers and 4K at their exact size', async () => {
+      const { input } = await design({ aspectRatio: '9:16', fourK: true });
+      expect(input.image_size).toEqual({ width: 2160, height: 3840 });
+    });
+
+    it('records the PNG it gets when WebP was asked for', async () => {
+      const { user, input } = await design({ outputFormat: 'webp' });
+      expect(input.output_format).toBe('png');
+      const row = await db.thumbnail.findFirstOrThrow({
+        where: { user_id: user.id },
+      });
+      expect(row.content_type).toBe('png');
+    });
+
+    it('keeps every photo when there are more than it can take', async () => {
+      const { endpoint, input } = await design({
+        images_urls: Array.from(
+          { length: 11 },
+          (_, i) => `https://fal.media/${i}.png`,
+        ),
+      });
+      expect(endpoint).toBe(PHOTO_MODEL.endpointId);
+      expect(input.image_urls).toHaveLength(11);
+    });
   });
 });

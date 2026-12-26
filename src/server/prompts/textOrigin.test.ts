@@ -3,7 +3,9 @@ import {
   explicitTexts,
   fieldText,
   isVerbatim,
+  lostNegation,
   sameText,
+  shortTitle,
 } from '@/server/prompts/textOrigin';
 
 describe('explicitTexts', () => {
@@ -53,6 +55,37 @@ describe('fieldText', () => {
   it('does not guess where a text with its own quotes ends', () => {
     expect(fieldText('Text on the thumbnail: "THE "BEST" DEAL"')).toBeNull();
     expect(fieldText('write "HI"')).toBeNull();
+  });
+});
+
+describe('shortTitle', () => {
+  it.each([
+    [
+      `a video with title "This wasn't the plan" and 2026-2027`,
+      "This wasn't the plan",
+    ],
+    ['a video called “Why I left”', 'Why I left'],
+    ['title: "Scaling Postgres", dark', 'Scaling Postgres'],
+    ['for topic "Lets design Netflix from first principles"', null],
+    ['smaller subtitle "learn it"', null],
+    ['title text "TENGO 7 ROBOTS"', null],
+    ['my "best" recipe', null],
+  ])('%s', (request, title) => {
+    expect(shortTitle(request)).toBe(title);
+  });
+});
+
+describe('lostNegation', () => {
+  it.each([
+    ['THE PLAN!', "This wasn't the plan", 'wasnt'],
+    ['PLANS', 'this wasn’t the plan', 'wasnt'],
+    ['USE REACT', "Why I don't use React anymore", 'dont'],
+    ["WASN'T THE PLAN", "This wasn't the plan", null],
+    ['ROBOTS', 'dark theme, no people, robots building cars', null],
+    ['DOCKER', 'Docker course, do not use red', null],
+    ['5AM FOR 30 DAYS', 'I tried waking up at 5am for 30 days', null],
+  ])('%s from %s', (headline, request, lost) => {
+    expect(lostNegation(headline, request)).toBe(lost);
   });
 });
 

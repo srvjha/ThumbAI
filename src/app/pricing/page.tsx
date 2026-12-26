@@ -35,7 +35,7 @@ const FAQ = [
   },
   {
     q: 'Draft or Quality?',
-    a: 'Draft runs on GPT Image 2 and costs 1 credit, which suits trying out ideas. Quality runs on Nano Banana 3 and costs 3 credits, with sharper lettering and a higher resolution. Thumbnails from your own photo always use Nano Banana 3.',
+    a: 'Draft runs on GPT Image 2 and costs 1 credit, which suits trying out ideas. Quality runs on Nano Banana 3 and costs 3 credits, with sharper lettering and a higher resolution. Thumbnails with you in them run on Seedream 5.5, which keeps your real face, for the same 3 credits.',
   },
   {
     q: 'What is different about Business Elite?',
@@ -51,7 +51,7 @@ const FAQ = [
   },
   {
     q: 'What do I get for free?',
-    a: 'One thumbnail when you sign up, made with Nano Banana 3 in 1K from a prompt, your photo or a blog post. No card required. Edits, drafts and larger sizes come with a credit pack.',
+    a: 'One thumbnail when you sign up, made in 1K from a prompt, your photo or a blog post. No card required. Edits, drafts and larger sizes come with a credit pack.',
   },
 ];
 

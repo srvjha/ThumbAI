@@ -199,16 +199,16 @@ export const EDIT_MODEL: ModelDefinition = {
 };
 
 /**
- * Designs built from the user's photos, and chat edits that redraw a person
- * or the layout. The same endpoint as EDIT_MODEL, but planning the whole
- * image first, which keeps a real face recognisable in a new scene and
- * lets "the arm is cut off" be repaired rather than patched.
+ * Designs built from photos of things rather than people, and chat edits that
+ * redraw a person or the layout. The same endpoint as EDIT_MODEL, but
+ * planning the whole image first, which lets "the arm is cut off" be repaired
+ * rather than patched. Designs featuring a person use FACE_MODEL.
  */
 export const PHOTO_MODEL: ModelDefinition = {
   endpointId: 'google/nano-banana-3/edit',
   label: 'Photo',
   modelName: 'Nano Banana 3',
-  description: 'Designs around your photos and keeps your face.',
+  description: 'Designs around your photos.',
   family: 'gemini',
   creditsPerImage: 3,
   usdPerImage: 0.105,
@@ -216,6 +216,57 @@ export const PHOTO_MODEL: ModelDefinition = {
   supportsWebSearch: true,
   buildInput: nanoBananaInput(),
 };
+
+/** Seedream takes pixel sizes; these are exactly 16:9 at each tier. */
+const SEEDREAM_LANDSCAPE: Record<
+  RenderQuality['resolution'],
+  [number, number]
+> = { '1K': [1280, 720], '2K': [2560, 1440], '4K': [3840, 2160] };
+
+/**
+ * Designs that feature a real person from the user's photo. On the same
+ * prompts Nano Banana 3 repaints the face in some renders (slimmer, new hair,
+ * new expression) whatever the prompt or thinking level says; Seedream
+ * carries it over. It has no seed, web search or system prompt, so designs
+ * without a person stay on PHOTO_MODEL.
+ */
+export const FACE_MODEL: ModelDefinition = {
+  endpointId: 'bytedance/seedream/v5.5/edit',
+  label: 'Photo',
+  modelName: 'Seedream 5.5',
+  description: 'Designs around your photo and keeps your real face.',
+  // Reads the same narrative prose as Gemini.
+  family: 'gemini',
+  // The price is charged before the prompt agent says who is in the photo.
+  creditsPerImage: PHOTO_MODEL.creditsPerImage,
+  usdPerImage: 0.065,
+  supportsSeed: false,
+  supportsWebSearch: false,
+  buildInput: ({
+    prompt,
+    aspectRatio,
+    numImages,
+    outputFormat,
+    imageUrls,
+    quality,
+  }) => {
+    const [long, short] = SEEDREAM_LANDSCAPE[quality.resolution];
+    return {
+      prompt,
+      image_urls: imageUrls,
+      image_size:
+        aspectRatio === '16:9'
+          ? { width: long, height: short }
+          : { width: short, height: long },
+      num_images: numImages,
+      // It cannot write WebP.
+      output_format: outputFormat === 'jpeg' ? 'jpeg' : 'png',
+    };
+  },
+};
+
+/** Beyond this Seedream drops the first images, which show the person. */
+export const FACE_MODEL_MAX_IMAGES = 10;
 
 /** Rates of endpoints no longer in use, for the generations that ran on them. */
 const RETIRED_ENDPOINT_CREDITS: Record<string, number> = {
@@ -238,6 +289,7 @@ export const creditsPerImageForEndpoint = (
     ...Object.values(TEXT_TO_IMAGE_MODELS),
     EDIT_MODEL,
     PHOTO_MODEL,
+    FACE_MODEL,
   ].find((candidate) => candidate.endpointId === endpointId);
   return model?.creditsPerImage ?? RETIRED_ENDPOINT_CREDITS[endpointId] ?? 1;
 };
