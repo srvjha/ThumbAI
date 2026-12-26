@@ -27,12 +27,18 @@ Every workflow outputs YouTube (16:9, 1280×720) and Shorts (9:16, 720×1280).
 Defined in one place, `src/config/models.ts`. Swapping a model is a change there
 rather than in the route handlers.
 
-| Tier    | Endpoint                         | Cost            | Credits |
-| ------- | -------------------------------- | --------------- | ------- |
-| Draft   | `openai/gpt-image-2` (medium)    | ~$0.040 / image | 1       |
-| Quality | `google/nano-banana-3` (2K)      | ~$0.095 / image | 3       |
-| Photo   | `google/nano-banana-3/edit` (2K) | ~$0.105 / image | 3       |
-| Edit    | `google/nano-banana-3/edit` (2K) | ~$0.065 / image | 2       |
+| Tier    | Endpoint                            | Cost            | Credits |
+| ------- | ----------------------------------- | --------------- | ------- |
+| Draft   | `openai/gpt-image-2` (medium)       | ~$0.040 / image | 1       |
+| Quality | `google/nano-banana-3` (2K)         | ~$0.095 / image | 3       |
+| Face    | `bytedance/seedream/v5.5/edit` (2K) | ~$0.065 / image | 3       |
+| Photo   | `google/nano-banana-3/edit` (2K)    | ~$0.105 / image | 3       |
+| Edit    | `google/nano-banana-3/edit` (2K)    | ~$0.065 / image | 2       |
+
+Face is a new design with a person from the user's photo in it; Photo covers
+attached logos and products, and chat edits that redraw a person or the layout.
+Seedream has no seed, web search or WebP output, so those designs are saved as
+PNG when WebP is asked for.
 
 What Nano Banana 3 renders at depends on the best pack the account has bought.
 The server decides it (`src/server/planLevel.ts`) from `LEVEL_QUALITY`:

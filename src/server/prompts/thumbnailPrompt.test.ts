@@ -29,6 +29,7 @@ const run = (
   request: string,
   drafts: ReturnType<typeof draft>[],
   kind: 'youtube' | 'blog' = 'youtube',
+  photos?: string[],
 ) => {
   parse.mockResolvedValueOnce(
     reply({
@@ -38,7 +39,12 @@ const run = (
     }),
   );
   for (const d of drafts) parse.mockResolvedValueOnce(reply(d));
-  return generateThumbnailPrompt({ request, kind, family: 'gemini' });
+  return generateThumbnailPrompt({
+    request,
+    kind,
+    family: 'gemini',
+    referenceImageUrls: photos,
+  });
 };
 
 const writerCalls = () => parse.mock.calls.length - 1;
@@ -205,5 +211,126 @@ describe('text the writer chose', () => {
     expect(writerCalls()).toBe(1);
     expect(r.headline).toBe('JOB QUEUES');
     expect(r.response).not.toContain('SELECT 1');
+  });
+});
+
+describe('a short title the user quoted', () => {
+  const request =
+    'a video with title "This wasn\'t the plan" and 2026-2027 in the dark theme';
+
+  it.each(['THE PLAN!', 'PLANS', 'THE TWIST', 'THIS', "THIS WASN'T IT!"])(
+    'is shown whole, not as "%s"',
+    async (hook) => {
+      const bad = draft({
+        headline: line(hook, 'heavy white, upper left'),
+        tagline: line('2026-2027', 'blue beneath'),
+        reply: `I set "${hook}" in white.`,
+      });
+      const r = await run(request, [bad, bad]);
+      expect(r.headline).toBe("THIS WASN'T THE PLAN");
+      expect(r.response).toContain(
+        `headline "THIS WASN'T THE PLAN", set in heavy white, upper left`,
+      );
+      expect(r.response).toContain('tag line "2026-2027"');
+      expect(r.reply).toBe(`I set "THIS WASN'T THE PLAN" in white.`);
+    },
+  );
+
+  it("keeps the writer's punctuation", async () => {
+    const r = await run(request, [
+      draft({ headline: line("THIS WASN'T THE PLAN!") }),
+    ]);
+    expect(r.headline).toBe("THIS WASN'T THE PLAN!");
+  });
+
+  it('is not split over two lines', async () => {
+    const r = await run(request, [
+      draft({ headline: line('THE PLAN'), tagline: line("THIS WASN'T") }),
+    ]);
+    expect(times(r.response, "THIS WASN'T")).toBe(0);
+    expect(times(r.response, "THIS WASN'T THE PLAN")).toBe(1);
+  });
+
+  it('gives way to other text, and to no text', async () => {
+    const other = await run(`${request}\nText on the thumbnail: "OOPS"`, [
+      draft({ headline: line('OOPS') }),
+    ]);
+    expect(other.headline).toBe('OOPS');
+    const none = await run(`${request}, no text`, [draft()]);
+    expect(none.headline).toBeNull();
+  });
+});
+
+describe('a hook the writer chose', () => {
+  it('is redrafted when it reverses the title', async () => {
+    const r = await run("Why I don't use React anymore in 2026", [
+      draft({ headline: line('USE REACT') }),
+      draft({ headline: line("DON'T USE REACT") }),
+    ]);
+    expect(writerCalls()).toBe(2);
+    expect(r.headline).toBe("DON'T USE REACT");
+  });
+
+  it('is left out when only a fragment of it is real', async () => {
+    const bad = draft({ headline: line('THE SHOCKER') });
+    const r = await run('how robots work', [bad, bad]);
+    expect(r.headline).toBeNull();
+  });
+});
+
+describe("the presenter's expression", () => {
+  const PLAN =
+    'Generate a youtube thumbnail a video with title "This wasn\'t the plan" and 2026-2027 in the dark theme have me in it and make the title a bit clickbaity in styling';
+  const withPhoto = (request: string, expression: string | null) =>
+    run(request, [draft({ person_image: 1, expression })], 'youtube', [
+      'https://fal.media/me.png',
+    ]);
+
+  it.each([
+    null,
+    'skeptical',
+    'disappointed and slightly worried',
+    '/neutral or subtly concerned (use as visible in the photo, no alteration)',
+    '/',
+  ])('stays their own when the user asked for none: %s', async (invented) => {
+    const { response } = await withPhoto(PLAN, invented);
+    expect(response).toContain('Keep their face exactly as it is in the photo');
+    expect(response).not.toContain('facial expression changes');
+  });
+
+  it.each(['/keep my natural expression/', 'natural expression'])(
+    'stays their own when they ask to keep it: %s',
+    async (copied) => {
+      const { response } = await withPhoto(
+        'Docker in 10 minutes, me on the left, keep my natural expression',
+        copied,
+      );
+      expect(response).not.toContain('facial expression changes');
+    },
+  );
+
+  it('says whether the person is in the design at all', async () => {
+    const withMe = await withPhoto(PLAN, null);
+    const logoOnly = await run('Docker crash course', [draft()], 'youtube', [
+      'https://fal.media/logo.png',
+    ]);
+    expect(withMe.features_person).toBe(true);
+    expect(logoOnly.features_person).toBe(false);
+  });
+
+  it('is not invented for a request in another script', async () => {
+    const { response } = await withPhoto('मेरी फोटो के साथ थंबनेल', 'worried');
+    expect(response).not.toContain('facial expression changes');
+  });
+
+  it.each([
+    ['shocked image of me next to a bitcoin chart', 'shocked'],
+    ['me smiling confidently, React course', 'smiling confidently'],
+    ['yo con cara de sorpresa, curso de React', 'cara de sorpresa'],
+  ])('changes when the user asked for one: %s', async (request, expression) => {
+    const { response } = await withPhoto(request, expression);
+    expect(response).toContain(
+      `only their facial expression changes, to ${expression}`,
+    );
   });
 });

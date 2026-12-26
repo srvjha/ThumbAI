@@ -5,6 +5,8 @@ import { db } from '@/db';
 import { env } from '@/config/env';
 import {
   EDIT_MODEL,
+  FACE_MODEL,
+  FACE_MODEL_MAX_IMAGES,
   PHOTO_MODEL,
   MAX_IMAGES_PER_REQUEST,
   MAX_SEED,
@@ -57,7 +59,15 @@ export interface FinalPrompt {
   unlocked?: EditLock[];
   /** The lettering chosen for a new design, or null for none. */
   headline?: string | null;
+  /** New designs: whether a real person from the photos is in it. */
+  features_person?: boolean;
 }
+
+/** The model for a new design built from the user's photos. */
+const photoDesignModel = (prompt: FinalPrompt, imageCount: number) =>
+  prompt.features_person && imageCount <= FACE_MODEL_MAX_IMAGES
+    ? FACE_MODEL
+    : PHOTO_MODEL;
 
 /**
  * What a submission resolves to. A rejected prompt is not an error: the
@@ -462,32 +472,35 @@ export const submitEdit = async (
   }
 
   const enhancedPrompt = finalPrompt.response;
-  const model =
-    isChatEdit && !finalPrompt.unlocked?.some((lock) => REDRAWS.includes(lock))
-      ? EDIT_MODEL
-      : PHOTO_MODEL;
+  const model = !isChatEdit
+    ? photoDesignModel(finalPrompt, imageUrls.length)
+    : finalPrompt.unlocked?.some((lock) => REDRAWS.includes(lock))
+      ? PHOTO_MODEL
+      : EDIT_MODEL;
   const usedSeed = model.supportsSeed ? (seed ?? randomSeed()) : undefined;
+  const input = model.buildInput({
+    prompt: enhancedPrompt,
+    aspectRatio,
+    numImages: imageCount,
+    outputFormat,
+    imageUrls,
+    enableWebSearch: finalPrompt.needs_factual_grounding ?? false,
+    seed: usedSeed,
+    quality,
+    ...(isChatEdit ? { systemPrompt: EDIT_SYSTEM_PROMPT } : {}),
+  });
 
   const { requestId, generationId } = await chargeAndQueue(
     user.id,
     cost,
     model.endpointId,
-    model.buildInput({
-      prompt: enhancedPrompt,
-      aspectRatio,
-      numImages: imageCount,
-      outputFormat,
-      imageUrls,
-      enableWebSearch: finalPrompt.needs_factual_grounding ?? false,
-      seed: usedSeed,
-      quality,
-      ...(isChatEdit ? { systemPrompt: EDIT_SYSTEM_PROMPT } : {}),
-    }),
+    input,
     {
       user_prompt: prompt,
       enhanced_ai_prompt: enhancedPrompt,
       num_of_images: imageCount,
-      content_type: outputFormat,
+      // What the model writes, which may differ from what was asked for.
+      content_type: String(input.output_format),
       aspect_ratio: aspectRatio,
       model_used:
         workflow || (mode === 'chat' ? 'TEXT_TO_IMAGE' : 'IMAGE_TO_IMAGE'),

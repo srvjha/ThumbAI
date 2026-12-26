@@ -6,7 +6,7 @@ const NOTES: Record<(typeof CREDIT_COSTS)[number]['label'], string> = {
   'Draft thumbnail': 'GPT Image 2. Quick and cheap, for trying ideas.',
   'Quality thumbnail': 'Nano Banana 3 in 2K, or 4K on Business Elite.',
   'Thumbnail from your photo':
-    'Nano Banana 3, designed around your photo and keeping your face.',
+    'Designed around your photo. With you in it, Seedream 5.5 keeps your real face.',
   'Edit an existing image':
     'Change the text, colours, pose or layout of an image you have.',
 };

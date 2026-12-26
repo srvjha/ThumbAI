@@ -23,8 +23,12 @@ import {
   explicitTexts,
   fieldText,
   inventedWords,
+  isFragment,
   isVerbatim,
+  lostNegation,
   sameText,
+  shortTitle,
+  tokens,
 } from '@/server/prompts/textOrigin';
 
 /**
@@ -62,6 +66,8 @@ export interface ThumbnailPrompt {
   /** The archetype's human label, e.g. "Coding / dev". */
   archetypeLabel?: string;
   headline?: string | null;
+  /** Whether a real person from the attached photos is in the design. */
+  features_person?: boolean;
   /** A short first-person note to the user about the design choices. */
   reply?: string;
 }
@@ -138,7 +144,7 @@ const writerSchema = z.object({
     .string()
     .nullable()
     .describe(
-      'The facial expression the request asks the presenter to show ("shocked", "surprised"), or null',
+      'The words of the request that ask for the presenter\'s facial expression, copied exactly ("shocked", "smiling confidently"). null when it asks for none, which is usual, or asks to keep their own. Never inferred from the topic, title or mood.',
     ),
   reply: z.string(),
 });
@@ -148,7 +154,7 @@ type Written = z.infer<typeof writerSchema>;
 const peopleRules = (prefs: Preferences, photoCount: number): string => {
   const position = prefs.lines.find((l) => l.startsWith('Where should you'));
   if (photoCount > 0 && prefs.face !== 'none') {
-    return `The user attached photos and wants to appear as the presenter. A fixed instruction added after your scene keeps their real face, so refer to them only as "the presenter", place them in the composition${position ? ` (${position})` : ''}, and describe what they wear as it appears in the photo. Never describe or alter their face, age, hair or expression in scene; if the request asks for an expression ("shocked image of me"), put it in expression instead. Set person_image to the image that shows them.`;
+    return `The user attached photos and wants to appear as the presenter. A fixed instruction added after your scene keeps their real face, so refer to them only as "the presenter", place them in the composition${position ? ` (${position})` : ''}, and describe what they wear as it appears in the photo. Never describe or alter their face, age, hair or expression in scene; if the request itself asks for an expression ("shocked image of me"), copy those words into expression instead. A dramatic title or a clickbait style is not such a request: leave expression null. Set person_image to the image that shows them.`;
   }
   if (photoCount > 0) {
     return 'The user attached photos but does not want to appear: feature no person from them. Use the photos only for the objects, logos or style they show. Set person_image to null.';
@@ -190,8 +196,8 @@ ${photos > 0 ? `\nATTACHED IMAGES\n${photos} image(s) are attached, in order. Re
 HEADLINE
 - If the request says what text goes on the image, in any language ("Text on the thumbnail:", "with the text", "write", "headline:", "smaller text", "un texto que diga"), list every such text in requested_text and place each one exactly once, character for character and at any length: the main one is headline, a smaller second line is tagline, and anything else (a badge, a sign, one label per side of a split) goes in other_text. Add no text of your own beside a requested headline. The limits below are for hooks you write, not for requested text.
 - If the request asks for its title to be shown ("place the title at the top", "main title text"), headline is that title exactly, up to 6 words; longer titles get the hook rule.
-- Quotes alone do not make text a headline: a quoted video title or topic ('for topic "Lets design Netflix from first principles"') is the title, and the hook rule below applies.
-- Otherwise, if the request is a video title or topic, write a 1-4 word hook following the recipe's text guidance. Every word in it must appear in the request: shortening, reordering, plurals and fixing obvious typos are fine ("5AM FOR 30 DAYS"), but keep a number the user wrote when it is the hook ("7 MISTAKES"), and never add a word, idea, claim, slogan or number the user did not write ("best budget laptops" is "BEST BUDGET LAPTOPS", never "10 BEST LAPTOPS").
+- Quotes alone do not make text a headline: a quoted video title or topic ('for topic "Lets design Netflix from first principles"') is the title. One of up to 5 words is the headline whole, word for word ("This wasn't the plan" is "THIS WASN'T THE PLAN"); for a longer one the hook rule below applies.
+- Otherwise, if the request is a video title or topic, write a 1-4 word hook following the recipe's text guidance. Every word in it must appear in the request: shortening, reordering, plurals and fixing obvious typos are fine ("5AM FOR 30 DAYS"), but keep a number the user wrote when it is the hook ("7 MISTAKES"), and never add a word, idea, claim, slogan or number the user did not write ("best budget laptops" is "BEST BUDGET LAPTOPS", never "10 BEST LAPTOPS"). A hook never says the opposite of the title: when the words you keep are negated ("not", "never", "don't", "wasn't"), keep the negation too.
 - tagline: optional, at most 4 words, only when the title has a second part worth keeping that the headline left out, again using only the user's words. "Lets design Netflix from first principles" → headline "DESIGN NETFLIX", tagline "FROM FIRST PRINCIPLES". Otherwise null: never a symbol, a dash or the whole request.
 - Otherwise headline is null: when the request describes a scene or artwork rather than naming a video topic (for example "show me afraid in a garage holding roller skates"), or asks for no text.
 - Never more than 5 words in a headline you write.
@@ -283,6 +289,27 @@ const cleanTagline = (raw: string | null, request: string): string | null => {
   return t;
 };
 
+/**
+ * The expression the user asked for, or null. Changing the expression makes
+ * the image model redraw the whole face, which costs the likeness, and the
+ * writer sometimes fills one in from the mood of the title. Only words the
+ * user wrote count.
+ */
+const requestedExpression = (
+  raw: string | null,
+  request: string,
+): string | null => {
+  const words = raw?.replace(/^[\s/]+|[\s/]+$/g, '');
+  if (!words || tokens(words).length === 0) return null;
+  // "Keep my natural expression" asks for no change.
+  if (/\b(keep|same|own|unchanged)\b|natural (facial )?expression/i.test(words))
+    return null;
+  if (isVerbatim(words, request)) return words;
+  // Word matching can't follow a request in another script and lets all pass.
+  const latin = /[a-z]/i.test(request);
+  return latin && inventedWords(words, request).length === 0 ? words : null;
+};
+
 /** Still-invented words after the retry are dropped, not painted. */
 const dropInvented = (raw: string | null, request: string): string | null => {
   const text = raw?.trim();
@@ -291,7 +318,8 @@ const dropInvented = (raw: string | null, request: string): string | null => {
   const kept = text
     .split(/\s+/)
     .filter((word) => !inventedWords(word, request).length);
-  return kept.length > 0 ? kept.join(' ') : null;
+  const left = kept.join(' ');
+  return isFragment(left) ? null : left;
 };
 
 /**
@@ -330,7 +358,18 @@ const letteringFault = (
   const invented = placed
     .filter((t) => !dictated.some((d) => sameText(d, t)))
     .flatMap((t) => inventedWords(t, brief.request));
+  // A short title replaces the headline whole; see settleLettering.
+  const hook = written.headline?.text;
+  const negation =
+    hook &&
+    brief.kind === 'youtube' &&
+    !shortTitle(brief.request) &&
+    !dictated.some((d) => sameText(d, hook))
+      ? lostNegation(hook, brief.request)
+      : null;
   const faults = [
+    negation &&
+      `your previous headline "${hook}" left out the negation ("${negation}" in the request), so it says the opposite of the title. Keep the negation in the headline.`,
     invented.length > 0 &&
       `your previous draft put words on the image that the user never wrote (${invented.join(', ')}). Use only the user's own words for headline and tagline.`,
     missing.length > 0 &&
@@ -361,6 +400,27 @@ const settleLettering = (brief: ThumbnailBrief, written: Written) => {
   const others = written.other_text
     .map((line) => settle(line, () => null))
     .filter((line) => line !== null);
+
+  // A short title is shown whole: cut down, it can lose its meaning. The
+  // writer's version stays when it only restyled it ("THIS WASN'T THE PLAN!").
+  const title = brief.kind === 'blog' ? null : shortTitle(brief.request);
+  const shown = headline?.text ?? '';
+  if (
+    title &&
+    written.headline &&
+    !dictated.some((d) => sameText(d, shown)) &&
+    tokens(shown).join(' ') !== tokens(title).join(' ')
+  ) {
+    headline = {
+      text: title.toUpperCase(),
+      style: written.headline.style,
+    };
+    // Its words may have been split over the two lines.
+    const used = new Set(tokens(title));
+    if (tagline && tokens(tagline.text).every((w) => used.has(w))) {
+      tagline = null;
+    }
+  }
 
   const field = brief.kind === 'blog' ? null : fieldText(brief.request);
   if (
@@ -435,7 +495,7 @@ export const generateThumbnailPrompt = async (
         : null;
   // A picked expression wins; otherwise one the request asks for
   // ("shocked image of me") replaces the photo's own.
-  const asked = written.expression?.trim();
+  const asked = requestedExpression(written.expression, brief.request);
   const face =
     personIndex === null
       ? null
@@ -460,6 +520,11 @@ export const generateThumbnailPrompt = async (
     archetype,
     archetypeLabel: archetypesFor(brief.kind)[archetype]?.label,
     headline: text.headline?.text ?? null,
-    reply: written.reply.trim() || undefined,
+    features_person: face !== null,
+    // The note quotes the draft's headline; show the one that is drawn.
+    reply:
+      unquote(written.reply, [
+        [text.headline && written.headline, `"${text.headline?.text}"`],
+      ]).trim() || undefined,
   };
 };

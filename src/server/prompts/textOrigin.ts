@@ -140,6 +140,55 @@ export const explicitTexts = (request: string): string[] => {
 export const fieldText = (request: string): string | null =>
   request.match(/^Text on the thumbnail: "([^"]+)"\s*$/m)?.[1].trim() || null;
 
+/** Words that, right before a quote, say the quote is the video's title. */
+const TITLE = new RegExp(
+  `(?<![\\p{L}\\p{N}-])(?:title|titled|topic|called|named|t[ií]tulo)\\s*(?:is|es)?\\s*[:=]?\\s*(?:${QUOTED})`,
+  'iu',
+);
+
+/** Longer titles are shortened to a hook. */
+const MAX_TITLE_WORDS = 5;
+
+/** The video's title when the user quoted one short enough to show whole. */
+export const shortTitle = (request: string): string | null => {
+  const match = request.match(TITLE);
+  const title = (match?.[1] ?? match?.[2])?.trim();
+  return title && title.split(/\s+/).length <= MAX_TITLE_WORDS ? title : null;
+};
+
+const NEGATION =
+  /^(?:not|no|never|nobody|nothing|without|cannot|nunca|sin|(?:was|is|are|were|do|does|did|ca|wo|would|should|could|has|have|had|ai)nt)$/;
+
+/**
+ * The negation a headline lost, or null: "THE PLAN" for "This wasn't the
+ * plan" says the opposite. Looks a few words past each negation, within its
+ * own clause, so "no people, robots" leaves "ROBOTS" alone.
+ */
+export const lostNegation = (
+  headline: string,
+  request: string,
+): string | null => {
+  const shown = tokens(headline);
+  if (shown.some((w) => NEGATION.test(w))) return null;
+  const stems = new Set(shown.filter((w) => !GLUE.has(w)).map(stem));
+  for (const clause of request.split(/[^\p{L}\p{N}\s'’-]+|\n/u)) {
+    const words = tokens(clause);
+    for (const [i, word] of words.entries()) {
+      if (!NEGATION.test(word)) continue;
+      if (words.slice(i + 1, i + 4).some((w) => stems.has(stem(w)))) {
+        return word;
+      }
+    }
+  }
+  return null;
+};
+
+const PRONOUNS = new Set(['this', 'that', 'it', 'i', 'we', 'you', 'was']);
+
+/** True for leftovers that say nothing alone, such as "THE" or "THIS". */
+export const isFragment = (text: string): boolean =>
+  tokens(text).every((w) => GLUE.has(w) || PRONOUNS.has(w));
+
 const normalise = (text: string) =>
   text
     .normalize('NFKC')

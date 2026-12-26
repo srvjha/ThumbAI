@@ -10,7 +10,7 @@ import { uploadFile } from '@/config/falClient';
 import {
   DEFAULT_TIER,
   EDIT_MODEL,
-  PHOTO_MODEL,
+  FACE_MODEL,
   creditsPerImageFor,
   isAspectRatio,
   textModelFor,
@@ -54,7 +54,7 @@ const modelFor = (
   request.target
     ? EDIT_MODEL
     : request.attachments.length > 0
-      ? PHOTO_MODEL
+      ? FACE_MODEL
       : textModelFor(request.settings.tier, level);
 
 /** Credits a request will take, mirroring what the API charges. */
